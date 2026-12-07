@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="glass_radius_card">20dp</dimen>
+    <dimen name="glass_radius_button">16dp</dimen>
+    <dimen name="glass_radius_field">16dp</dimen>
+    <dimen name="glass_radius_chip">16dp</dimen>
+    <dimen name="glass_radius_dialog">24dp</dimen>
+    <dimen name="glass_stroke">1dp</dimen>
+    <dimen name="glass_card_padding">14dp</dimen>
+    <dimen name="glass_section_gap">12dp</dimen>
+    <dimen name="glass_slider_thumb">22dp</dimen>
+</resources>
