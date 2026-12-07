@@ -37,7 +37,8 @@ import kotlinx.coroutines.launch
  * （layoutMain / layoutPlayback 互斥显示）改动最小且能跑通，AndroidManifest
  * 不用新增注册。
  *
- * 流程：扫描（过滤 FFF0）→ 选设备连接 → 订阅通知等 LF 上报 →
+ * 流程：不过滤扫描（列表显示名称 / MAC / RSSI，用户自己认手电）
+ *   → 选设备连接 → 订阅通知等 LF 上报 →
  * 输入 6 位密码本地比对 → 通过发 "SLE)" 解锁 → 下发莫斯码。
  *
  * 安全行为：未解锁不发任何莫斯码命令；发送结束自动关断；
@@ -50,7 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sender: MorseSender
     private lateinit var settings: MorseSettings
 
-    private val foundDevices = mutableListOf<BluetoothDevice>()
+    private val foundDevices = mutableListOf<TorchBleManager.ScannedDevice>()
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private var selectedDevice: BluetoothDevice? = null
 
@@ -108,7 +109,7 @@ class MainActivity : AppCompatActivity() {
         deviceAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         binding.lvDevices.adapter = deviceAdapter
         binding.lvDevices.setOnItemClickListener { _, _, position, _ ->
-            selectedDevice = foundDevices.getOrNull(position)
+            selectedDevice = foundDevices.getOrNull(position)?.device
             binding.tvSelected.text = selectedDevice?.let {
                 "已选：${it.name ?: "(无名)"} ${it.address}"
             } ?: "未选设备"
@@ -164,7 +165,9 @@ class MainActivity : AppCompatActivity() {
                 foundDevices.clear()
                 foundDevices.addAll(devices)
                 deviceAdapter.clear()
-                deviceAdapter.addAll(devices.map { "${it.name ?: "(无名)"} ${it.address}" })
+                deviceAdapter.addAll(
+                    devices.map { "${it.name ?: "(无名)"} ${it.device.address} RSSI ${it.rssi} dBm" },
+                )
             }
         }
         lifecycleScope.launch {
