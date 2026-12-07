@@ -60,6 +60,11 @@ class MainActivity : AppCompatActivity() {
     ) { granted ->
         if (granted.values.all { it }) {
             ble.startScan()
+        } else if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == false) {
+            // Android 12+ 上 BLUETOOTH_SCAN 未声明 neverForLocation 时，
+            // 没有定位权限扫描会静默返回空结果、不报错。
+            ble.appendLog("需要定位权限才能扫描（安卓要求），请在设置里允许定位权限")
+            toast("需要定位权限才能扫描，请在设置里允许定位权限")
         } else {
             toast("需要蓝牙权限才能扫描")
         }
@@ -268,9 +273,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestPermissionsAndScan() {
         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12+：BLUETOOTH_SCAN 未声明 neverForLocation，
+            // 必须同时给定位权限，否则扫描静默返回空结果、不报错。
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.ACCESS_FINE_LOCATION,
             )
         } else {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
