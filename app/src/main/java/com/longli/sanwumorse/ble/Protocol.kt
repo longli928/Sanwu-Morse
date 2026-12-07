@@ -1,6 +1,7 @@
 package com.longli.sanwumorse.ble
 
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * SANWUTorch 1.4.1 BLE 协议（方案 B：实时逐位发送）。
@@ -66,6 +67,18 @@ object Protocol {
         val p = percent.coerceIn(0, 100)
         val w = weak.coerceIn(0, 1000)
         var raw = w + p * (1000 - w) / 100
+        if (maxLocked && max != null) raw = minOf(raw, max)
+        return raw.coerceIn(0, 1000)
+    }
+
+    /**
+     * 功率换算（Double 版，供 0.1% 步进的拉条用）：raw = weak + percent*(1000-weak)/100。
+     * percent 是 0.0–100.0 的小数；结果四舍五入到整数 raw。
+     */
+    fun powerRaw(percent: Double, weak: Int, max: Int? = null, maxLocked: Boolean = false): Int {
+        val p = percent.coerceIn(0.0, 100.0)
+        val w = weak.coerceIn(0, 1000)
+        var raw = (w + p * (1000 - w) / 100).roundToInt()
         if (maxLocked && max != null) raw = minOf(raw, max)
         return raw.coerceIn(0, 1000)
     }
