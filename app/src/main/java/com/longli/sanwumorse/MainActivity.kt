@@ -41,12 +41,11 @@ import kotlinx.coroutines.launch
  *
  * 流程：按原 App 策略扫描手电（名字含 SANWU_Torch / SANWU Torch / KT6368A
  *   才算手电，6 秒，按 RSSI 排序，扫到第一个自动连）
- *   → 订阅通知等 LF 上报（10 秒没收到 LF 就提示，用户可能根本没设密码，
- *   点“没有密码，直接使用”跳过认证；若手电实际有密码保护，没解锁时设备会
- *   忽略命令，再回头输密码认证）→
- * 输入 6 位密码本地比对 → 通过发 "SLE)" 解锁 → 下发莫斯码。
+ *   → 订阅通知（等 LF 上报只做显示，不卡流程）。
+ * 认证不在本 App 做：先在原 App 里过认证（设备解锁后接受命令），再用本 App
+ * 下发。没设密码的手电不发 LF，本 App 不等它。
  *
- * 安全行为：未解锁不发任何莫斯码命令；发送结束自动关断；
+ * 安全行为：发送结束自动关断；
  * 切后台（onPause）立即停止发送并关断；断开连接时先发 SIB1 再断开。
  */
 class MainActivity : AppCompatActivity() {
@@ -144,33 +143,19 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnDisconnect.setOnClickListener { ble.disconnect() }
 
-        binding.btnUnlock.setOnClickListener {
-            val input = binding.etPassword.text.toString().trim()
-            val error = ble.authenticate(input)
-            if (error == null) {
-                toast("认证通过，已发 SLE)")
-            } else {
-                toast(error)
-            }
-            updateSendButtons()
+        // SIB 开关：激光开 SIB2、LED 开 SIB3，关都是 SIB1（全关）。
+        binding.btnSibLaserOn.setOnClickListener {
+            ble.write(Protocol.Channel.LASER.switchOnCommand())
         }
-
-        // 没设密码的情况：手电不发 LF，点这个跳过认证直接用。
-        binding.btnSkipAuth.setOnClickListener {
-            if (ble.skipAuthNoPassword()) {
-                toast("已跳过认证，可直接使用")
-            } else {
-                toast("当前不是已连接未认证状态")
-            }
-            updateSendButtons()
+        binding.btnSibLaserOff.setOnClickListener { ble.write(Protocol.TURN_OFF_COMMAND) }
+        binding.btnSibLedOn.setOnClickListener {
+            ble.write(Protocol.Channel.LED.switchOnCommand())
         }
+        binding.btnSibLedOff.setOnClickListener { ble.write(Protocol.TURN_OFF_COMMAND) }
 
         binding.btnTestOn.setOnClickListener { manualPower(100) }
         binding.btnTestOff.setOnClickListener { manualPower(0) }
-        binding.btnTurnOff.setOnClickListener {
-            if (!ble.isAuthenticated) return@setOnClickListener toast("请先认证")
-            ble.write(Protocol.TURN_OFF_COMMAND)
-        }
+        binding.btnTurnOff.setOnClickListener { ble.write(Protocol.TURN_OFF_COMMAND) }
 
         // 模式编辑 → 摩斯码实时播放页。
         binding.btnOpenPlayback.setOnClickListener { showPlayback(true) }
@@ -321,7 +306,6 @@ class MainActivity : AppCompatActivity() {
      * 用来验证字面 0 是否合法——按公式算 0% 会得到 raw=weak（弱亮），那不是灭。
      */
     private fun manualPower(percent: Int) {
-        if (!ble.isAuthenticated) return toast("请先认证")
         val channel = settings.channel
         val raw = if (percent == 0) {
             0
@@ -340,7 +324,6 @@ class MainActivity : AppCompatActivity() {
 
     /** “下发到设备”：按已保存的设置参数，把输入的莫斯码实时逐位下发。 */
     private fun startSending() {
-        if (!ble.isAuthenticated) return toast("请先认证")
         if (sender.isSending) return toast("正在发送中")
         val bits = binding.etBits.text.toString().trim()
         if (!Protocol.isValidBits(bits)) {
@@ -361,17 +344,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSendButtons() {
-        val authenticated = ble.isAuthenticated
+        // 认证在原 App 做，本 App 只要求“已连接”就能发。
+        val connected = ble.state.value == TorchBleManager.ConnectionState.CONNECTED ||
+            ble.state.value == TorchBleManager.ConnectionState.AUTHENTICATED
         val sending = sender.isSending
-        binding.btnDownload.isEnabled = authenticated && !sending
+        binding.btnDownload.isEnabled = connected && !sending
         binding.btnSettings.isEnabled = !sending
         binding.btnStop.isEnabled = sending
-        binding.btnTestOn.isEnabled = authenticated
-        binding.btnTestOff.isEnabled = authenticated
-        binding.btnTurnOff.isEnabled = authenticated
-        // 只有“已连接、未认证”时才需要“没有密码，直接使用”。
-        binding.btnSkipAuth.isEnabled =
-            ble.state.value == TorchBleManager.ConnectionState.CONNECTED
+        binding.btnTestOn.isEnabled = connected
+        binding.btnTestOff.isEnabled = connected
+        binding.btnTurnOff.isEnabled = connected
+        binding.btnSibLaserOn.isEnabled = connected
+        binding.btnSibLaserOff.isEnabled = connected
+        binding.btnSibLedOn.isEnabled = connected
+        binding.btnSibLedOff.isEnabled = connected
         binding.tvStatus.text = when (ble.state.value) {
             TorchBleManager.ConnectionState.AUTHENTICATED -> "状态：已认证"
             TorchBleManager.ConnectionState.CONNECTED -> "状态：已连接，未认证"
