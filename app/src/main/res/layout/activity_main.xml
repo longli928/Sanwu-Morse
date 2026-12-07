@@ -1,273 +1,415 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 毛玻璃版主页：FrameLayout 根布局。
+     底层 ivWallpaper（手机壁纸的预模糊版，全 App 共用一份）+ viewScrim（按壁纸明暗调的遮罩），
+     上层 ScrollView 是原有内容，结构、id、交互逻辑全部不变，只是按玻璃卡片分组。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:padding="16dp">
+    android:layout_height="match_parent">
 
-    <LinearLayout
+    <!-- GlassSurface：统一背景（壁纸模糊版；取不到壁纸时显示默认渐变） -->
+    <ImageView
+        android:id="@+id/ivWallpaper"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/fallback_wallpaper" />
 
-        <!-- 主页：连接 / 认证 / 手动验证 / 模式编辑入口 -->
+    <View
+        android:id="@+id/viewScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/scrim_default" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="16dp">
+
         <LinearLayout
-            android:id="@+id/layoutMain"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="状态：未连接"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvDeviceInfo"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="LF 上报：未收到" />
-
-            <Button
-                android:id="@+id/btnScan"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="扫描手电" />
-
-            <ListView
-                android:id="@+id/lvDevices"
-                android:layout_width="match_parent"
-                android:layout_height="120dp"
-                android:layout_marginTop="8dp" />
-
-            <TextView
-                android:id="@+id/tvSelected"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="未选设备" />
-
+            <!-- 主页：连接 / 认证 / 手动验证 / 模式编辑入口 -->
             <LinearLayout
+                android:id="@+id/layoutMain"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <Button
-                    android:id="@+id/btnConnect"
-                    android:layout_width="0dp"
+                <!-- GlassTopBar：状态栏卡片 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="连接" />
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
 
-                <Button
-                    android:id="@+id/btnDisconnect"
-                    android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="状态：未连接"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvDeviceInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="LF 上报：未收到" />
+                </LinearLayout>
+
+                <!-- GlassCard：连接 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="断开（先关断）" />
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <Button
+                        android:id="@+id/btnScan"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/glass_button_primary"
+                        android:text="扫描手电"
+                        android:textColor="@color/paper" />
+
+                    <ListView
+                        android:id="@+id/lvDevices"
+                        android:layout_width="match_parent"
+                        android:layout_height="120dp"
+                        android:layout_marginTop="8dp"
+                        android:divider="@android:color/transparent"
+                        android:dividerHeight="6dp" />
+
+                    <TextView
+                        android:id="@+id/tvSelected"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="未选设备" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnConnect"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="连接" />
+
+                        <Button
+                            android:id="@+id/btnDisconnect"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="断开（先关断）" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- GlassCard：手动验证 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <TextView
+                        android:id="@+id/tvTitleManual"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="手动验证（先在原 App 过认证）"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <SeekBar
+                            android:id="@+id/sbPower"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_vertical"
+                            android:layout_weight="1"
+                            android:max="1000"
+                            android:progress="1000"
+                            android:progressDrawable="@drawable/glass_slider_track"
+                            android:splitTrack="false"
+                            android:thumb="@drawable/glass_slider_thumb" />
+
+                        <TextView
+                            android:id="@+id/tvPowerPercent"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_vertical"
+                            android:layout_marginStart="8dp"
+                            android:text="100.0%" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnTurnOff"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/glass_button"
+                        android:text="关断 SIB1" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSibLaserOn"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="激光开" />
+
+                        <Button
+                            android:id="@+id/btnSibLaserOff"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="激光关" />
+
+                        <Button
+                            android:id="@+id/btnSibLedOn"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="LED开" />
+
+                        <Button
+                            android:id="@+id/btnSibLedOff"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="LED关" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- GlassCard：模式编辑 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <TextView
+                        android:id="@+id/tvTitleMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="模式编辑"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnOpenPlayback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/glass_button_primary"
+                        android:text="摩斯码实时播放"
+                        android:textColor="@color/paper" />
+                </LinearLayout>
+
+                <!-- GlassCard：日志 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <TextView
+                        android:id="@+id/tvTitleLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="日志"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="200dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/glass_chip"
+                        android:padding="8dp"
+                        android:scrollbars="vertical"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnExportLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/glass_button"
+                        android:text="导出日志（分享文件）" />
+                </LinearLayout>
             </LinearLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="手动验证（先在原 App 过认证）"
-                android:textStyle="bold" />
-
+            <!-- 摩斯码实时播放页（同一 Activity 内的独立页面，初始隐藏） -->
             <LinearLayout
+                android:id="@+id/layoutPlayback"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <SeekBar
-                    android:id="@+id/sbPower"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="1000"
-                    android:progress="1000" />
-
-                <TextView
-                    android:id="@+id/tvPowerPercent"
+                <Button
+                    android:id="@+id/btnBackToMain"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="100.0%" />
+                    android:background="@drawable/glass_button"
+                    android:text="← 返回" />
+
+                <!-- GlassCard：输入 + 参数 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <TextView
+                        android:id="@+id/tvTitlePlayback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="摩斯码实时播放（0=暗，1=亮）"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etBits"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/glass_textfield"
+                        android:hint="只输入 0/1，如 10110"
+                        android:inputType="number"
+                        android:padding="12dp"
+                        android:text="10110" />
+
+                    <TextView
+                        android:id="@+id/tvSettingsSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="间隔 200ms　开始 100%　结束 100%" />
+                </LinearLayout>
+
+                <!-- GlassCard：下发 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSettings"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button"
+                            android:text="设置参数" />
+
+                        <Button
+                            android:id="@+id/btnDownload"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/glass_button_primary"
+                            android:text="下发到设备"
+                            android:textColor="@color/paper" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnStop"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/glass_button"
+                        android:text="停止并关断" />
+
+                    <TextView
+                        android:id="@+id/tvProgress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="未发送" />
+                </LinearLayout>
+
+                <!-- GlassCard：已保存的模式 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/glass_section_gap"
+                    android:background="@drawable/glass_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/glass_card_padding">
+
+                    <Button
+                        android:id="@+id/btnSavePreset"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/glass_button"
+                        android:text="保存当前模式" />
+
+                    <TextView
+                        android:id="@+id/tvTitlePresets"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="已保存的模式（点一下直接下发，长按删除）"
+                        android:textStyle="bold" />
+
+                    <ListView
+                        android:id="@+id/lvPresets"
+                        android:layout_width="match_parent"
+                        android:layout_height="150dp"
+                        android:layout_marginTop="8dp"
+                        android:divider="@android:color/transparent"
+                        android:dividerHeight="6dp" />
+                </LinearLayout>
             </LinearLayout>
-
-            <Button
-                android:id="@+id/btnTurnOff"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="关断 SIB1" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnSibLaserOn"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="激光开" />
-
-                <Button
-                    android:id="@+id/btnSibLaserOff"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="激光关" />
-
-                <Button
-                    android:id="@+id/btnSibLedOn"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="LED开" />
-
-                <Button
-                    android:id="@+id/btnSibLedOff"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="LED关" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="模式编辑"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnOpenPlayback"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="摩斯码实时播放" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="日志"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvLog"
-                android:layout_width="match_parent"
-                android:layout_height="200dp"
-                android:background="#EEEEEE"
-                android:padding="8dp"
-                android:scrollbars="vertical"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnExportLog"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="导出日志（分享文件）" />
         </LinearLayout>
-
-        <!-- 摩斯码实时播放页（同一 Activity 内的独立页面，初始隐藏） -->
-        <LinearLayout
-            android:id="@+id/layoutPlayback"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <Button
-                android:id="@+id/btnBackToMain"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="← 返回" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="摩斯码实时播放（0=暗，1=亮）"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/etBits"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="只输入 0/1，如 10110"
-                android:inputType="number"
-                android:text="10110" />
-
-            <TextView
-                android:id="@+id/tvSettingsSummary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="间隔 200ms　开始 100%　结束 100%" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnSettings"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="设置参数" />
-
-                <Button
-                    android:id="@+id/btnDownload"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="下发到设备" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnStop"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="停止并关断" />
-
-            <TextView
-                android:id="@+id/tvProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="未发送" />
-
-            <Button
-                android:id="@+id/btnSavePreset"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="保存当前模式" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="已保存的模式（点一下直接下发，长按删除）"
-                android:textStyle="bold" />
-
-            <ListView
-                android:id="@+id/lvPresets"
-                android:layout_width="match_parent"
-                android:layout_height="150dp"
-                android:layout_marginTop="8dp" />
-        </LinearLayout>
-    </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</FrameLayout>
