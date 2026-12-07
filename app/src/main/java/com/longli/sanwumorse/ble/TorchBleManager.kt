@@ -98,18 +98,32 @@ class TorchBleManager(context: Context) {
         _log.value = (_log.value + line + "\n").takeLast(8000)
     }
 
-    // ---- 扫描（不过滤，全量扫描） ----
+    // ---- 扫描（原 App 策略：按广播名字关键词过滤 + 扫到自动连） ----
     //
-    // 原来按服务 UUID FFF0 过滤扫描，但 FFF0 全称是推断、未确认，
-    // 手电广播包里很可能根本不带这个服务 UUID，过滤扫描就会一个设备
-    // 都找不到。改成不过滤：列表显示全部附近 BLE 设备（名称 / MAC /
-    // RSSI），让用户自己认手电点连接。连接后发现服务时仍按 FFF0 比较
-    // （那是服务发现阶段的比较，不是广播过滤），逻辑不变。
-    // 10 秒超时自动停扫；扫描前先检查蓝牙与定位开关。
+    // 原 App 用 FlutterBluePlus.startScan(withKeywords =
+    // ["SANWU_Torch", "SANWU Torch", "KT6368A"])，按广播名字关键词过滤，
+    // 约 6 秒后停扫，按 RSSI 排序弹表。本工具照搬这个策略，但更进一步：
+    // 扫到第一个名字匹配的手电就自动连，不用手动挑。
+    // 原生扫描本身不过滤（过滤在回调里按名字做，和 withKeywords 同款语义），
+    // 连接后发现服务时仍按 FFF0 比较，逻辑不变。
+    // 6 秒超时自动停扫；扫描前先检查蓝牙与定位开关。
+
+    /** 原 App 的 withKeywords：名字包含其中任一关键词即算手电（大小写敏感 contains）。 */
+    private val scanKeywords = listOf("SANWU_Torch", "SANWU Torch", "KT6368A")
 
     private var scanTimeoutJob: Job? = null
+    /** 本次扫描是否已自动连过（只自动连一次；手动点列表连接不受影响）。 */
+    private var autoConnectedThisScan = false
+    /** 本次扫描见到的不匹配设备的 MAC 集合（只计数，不进列表）。 */
+    private val nonMatchingAddresses = mutableSetOf<String>()
+
+    private fun isTorchName(name: String?): Boolean =
+        name != null && scanKeywords.any { name.contains(it) }
 
     fun startScan() {
+        // 先停掉上一次扫描再注册新的，避免每次点扫描都多注册一个
+        // scanner client、点多了触到系统上限报 SCAN_FAILED_APPLICATION_REGISTRATION_FAILED。
+        stopScan()
         if (adapter == null) {
             appendLog("蓝牙不可用")
             return
@@ -132,26 +146,42 @@ class TorchBleManager(context: Context) {
             return
         }
         _scanResults.value = emptyList()
+        autoConnectedThisScan = false
+        nonMatchingAddresses.clear()
         _state.value = ConnectionState.SCANNING
         scanner.startScan(
             null,
             ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+                // 关键：和原 App（flutter_blue_plus）对齐。只调 setScanMode 时
+                // setLegacy 默认 true，只收蓝牙 4.2 及以下的 legacy 广播、
+                // 只用 1M PHY；原 App 用 setLegacy(false) +
+                // setPhy(PHY_LE_ALL_SUPPORTED)，扩展广播/2M PHY 也收。
+                // 手电的 KT6368A 模组若用扩展广播发，我们旧设置会一个都收不到。
+                .setLegacy(false)
+                .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
                 .build(),
             scanCallback,
         )
-        appendLog("开始扫描（不过滤，显示全部设备）…")
+        appendLog("开始扫描手电（名字含 SANWU_Torch / KT6368A）…")
         scanTimeoutJob?.cancel()
         scanTimeoutJob = scope.launch {
-            delay(10_000)
+            delay(6_000)
             if (_state.value == ConnectionState.SCANNING) {
                 val found = _scanResults.value.size
                 stopScan()
                 if (found == 0) {
-                    appendLog("10 秒内未发现设备")
-                    appendLog("若附近连耳机/手环等蓝牙设备都没有，可能是定位权限未给或定位服务未开")
+                    appendLog("6 秒内未发现手电")
+                    if (nonMatchingAddresses.isNotEmpty()) {
+                        appendLog(
+                            "附近有 ${nonMatchingAddresses.size} 个其他蓝牙设备，" +
+                                "但没有名字带 SANWU_Torch / KT6368A 的手电",
+                        )
+                    }
                 } else {
-                    appendLog("扫描超时，已停止，共发现 $found 个设备")
+                    appendLog("扫描超时，已停止，共发现 $found 个手电")
                 }
             }
         }
@@ -167,20 +197,32 @@ class TorchBleManager(context: Context) {
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device
-            val entry = ScannedDevice(device, device.name, result.rssi)
+            val name = device.name
+            // 名字不含关键词的设备只计数，不进列表、不记逐条日志。
+            if (!isTorchName(name)) {
+                nonMatchingAddresses.add(device.address)
+                return
+            }
+            val entry = ScannedDevice(device, name, result.rssi)
             val current = _scanResults.value
             val index = current.indexOfFirst { it.device.address == device.address }
-            _scanResults.value = if (index >= 0) {
-                // 同一设备重复出现只刷新 RSSI，不重复记日志。
+            // 匹配设备按 RSSI 从强到弱排序（原 App 也是按 RSSI 排序）。
+            val updated = if (index >= 0) {
                 current.toMutableList().also { it[index] = entry }
             } else {
                 current + entry
-            }
+            }.sortedByDescending { it.rssi }
+            _scanResults.value = updated
             if (index < 0) {
                 appendLog(
-                    "发现设备：${device.name ?: "(无名)"} ${device.address} " +
-                        "RSSI ${result.rssi} dBm",
+                    "发现手电：$name ${device.address} RSSI ${result.rssi} dBm",
                 )
+            }
+            // 扫到第一个匹配的手电就自动连，本次扫描只自动连一次。
+            if (!autoConnectedThisScan) {
+                autoConnectedThisScan = true
+                appendLog("发现手电：$name ${device.address}，自动连接…")
+                connectWithContext(appContext, device)
             }
         }
 
