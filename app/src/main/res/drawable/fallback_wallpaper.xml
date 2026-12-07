@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 默认壁纸：取不到手机壁纸时的兜底背景（墨绿 → 竹青 → 古雅金渐变）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:centerColor="@color/fallback_mid"
+        android:endColor="@color/fallback_bottom"
+        android:startColor="@color/fallback_top"
+        android:type="linear" />
+</shape>
