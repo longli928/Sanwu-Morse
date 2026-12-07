@@ -2,6 +2,7 @@ package com.longli.sanwumorse
 
 import android.Manifest
 import android.bluetooth.BluetoothDevice
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.longli.sanwumorse.ble.LogFile
 import com.longli.sanwumorse.ble.Protocol
 import com.longli.sanwumorse.ble.TorchBleManager
 import com.longli.sanwumorse.databinding.ActivityMainBinding
@@ -37,8 +39,11 @@ import kotlinx.coroutines.launch
  * （layoutMain / layoutPlayback 互斥显示）改动最小且能跑通，AndroidManifest
  * 不用新增注册。
  *
- * 流程：不过滤扫描（列表显示名称 / MAC / RSSI，用户自己认手电）
- *   → 选设备连接 → 订阅通知等 LF 上报 →
+ * 流程：按原 App 策略扫描手电（名字含 SANWU_Torch / SANWU Torch / KT6368A
+ *   才算手电，6 秒，按 RSSI 排序，扫到第一个自动连）
+ *   → 订阅通知等 LF 上报（10 秒没收到 LF 就提示，用户可能根本没设密码，
+ *   点“没有密码，直接使用”跳过认证；若手电实际有密码保护，没解锁时设备会
+ *   忽略命令，再回头输密码认证）→
  * 输入 6 位密码本地比对 → 通过发 "SLE)" 解锁 → 下发莫斯码。
  *
  * 安全行为：未解锁不发任何莫斯码命令；发送结束自动关断；
@@ -122,6 +127,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnScan.setOnClickListener { requestPermissionsAndScan() }
+        binding.btnExportLog.setOnClickListener {
+            val intent = LogFile.shareIntent(applicationContext)
+            if (intent == null) {
+                toast("还没有日志文件")
+            } else {
+                startActivity(Intent.createChooser(intent, "导出日志"))
+            }
+        }
         binding.btnConnect.setOnClickListener {
             val device = selectedDevice ?: run {
                 toast("先在列表里选一个设备")
@@ -138,6 +151,16 @@ class MainActivity : AppCompatActivity() {
                 toast("认证通过，已发 SLE)")
             } else {
                 toast(error)
+            }
+            updateSendButtons()
+        }
+
+        // 没设密码的情况：手电不发 LF，点这个跳过认证直接用。
+        binding.btnSkipAuth.setOnClickListener {
+            if (ble.skipAuthNoPassword()) {
+                toast("已跳过认证，可直接使用")
+            } else {
+                toast("当前不是已连接未认证状态")
             }
             updateSendButtons()
         }
@@ -186,6 +209,9 @@ class MainActivity : AppCompatActivity() {
         }
         refreshSettingsSummary()
         updateSendButtons()
+        ble.appendLog(
+            "日志文件：${LogFile.currentFile()?.absolutePath ?: "未创建"}（点“导出日志”可分享）",
+        )
     }
 
     /** 切后台立即停止发送并关断，不后台常驻。 */
@@ -343,6 +369,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnTestOn.isEnabled = authenticated
         binding.btnTestOff.isEnabled = authenticated
         binding.btnTurnOff.isEnabled = authenticated
+        // 只有“已连接、未认证”时才需要“没有密码，直接使用”。
+        binding.btnSkipAuth.isEnabled =
+            ble.state.value == TorchBleManager.ConnectionState.CONNECTED
         binding.tvStatus.text = when (ble.state.value) {
             TorchBleManager.ConnectionState.AUTHENTICATED -> "状态：已认证"
             TorchBleManager.ConnectionState.CONNECTED -> "状态：已连接，未认证"
