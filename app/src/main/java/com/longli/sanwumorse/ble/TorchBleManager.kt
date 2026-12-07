@@ -1,0 +1,368 @@
+package com.longli.sanwumorse.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.os.ParcelUuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.nio.charset.Charset
+import java.util.ArrayDeque
+
+/**
+ * BLE 连接 / 认证 / 发送管理。
+ *
+ * 发现服务时沿用原 App 的做法：服务 UUID 取 str128 的第 4–16 位与 "FFF0" 比较，
+ * 特征 UUID 全称 == 比较。写用 WRITE_TYPE_NO_RESPONSE，不等回包。
+ * 发送走一条 30ms 逐条的队列（原 App SendData 的节拍）。
+ *
+ * 通知解析：按 "\r\n" 切行，只处理已知的行前缀。
+ *  - LF<6位密码>：设备上报的密码，本地保存用于比对，UI 只显示“已收到”，不回显明文。
+ *  - DH / CH / MH：弱功率值（激光 / LED / 多灯）。
+ *  - DI / CI / MI：最大值；DL / CL / ML：锁定标志（0/1 语义未验证，只原样记录）。
+ *  - LD<0/1>：保护开关上报。
+ */
+@SuppressLint("MissingPermission")
+class TorchBleManager(context: Context) {
+
+    enum class ConnectionState { IDLE, SCANNING, CONNECTING, CONNECTED, AUTHENTICATED, DISCONNECTED }
+
+    data class DeviceInfo(
+        val weakLaser: Int = 0,
+        val weakLed: Int = 0,
+        val weakLedMulti: Int = 0,
+        val maxLaser: Int? = null,
+        val maxLed: Int? = null,
+        val maxLedMulti: Int? = null,
+        val laserLocked: Boolean = false,
+        val ledLocked: Boolean = false,
+        val ledMultiLocked: Boolean = false,
+        val devicePasswordReceived: Boolean = false,
+        val protectionEnabled: Boolean? = null,
+    )
+
+    private val bluetoothManager =
+        context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    private val adapter: BluetoothAdapter? = bluetoothManager.adapter
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val _state = MutableStateFlow(ConnectionState.IDLE)
+    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    private val _log = MutableStateFlow("")
+    val log: StateFlow<String> = _log.asStateFlow()
+
+    private val _deviceInfo = MutableStateFlow(DeviceInfo())
+    val deviceInfo: StateFlow<DeviceInfo> = _deviceInfo.asStateFlow()
+
+    private val _scanResults = MutableStateFlow<List<BluetoothDevice>>(emptyList())
+    val scanResults: StateFlow<List<BluetoothDevice>> = _scanResults.asStateFlow()
+
+    /** 设备上报的密码（LF 行）。只用于本地比对，绝不写入日志、绝不明文显示。 */
+    private var devicePassword: String? = null
+
+    private var gatt: BluetoothGatt? = null
+    private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private var sendJob: Job? = null
+    private val sendQueue: ArrayDeque<String> = ArrayDeque()
+    private val rxBuffer = StringBuilder()
+
+    var onDisconnected: (() -> Unit)? = null
+
+    fun appendLog(line: String) {
+        _log.value = (_log.value + line + "\n").takeLast(8000)
+    }
+
+    // ---- 扫描（过滤服务 FFF0） ----
+
+    fun startScan() {
+        val scanner = adapter?.bluetoothLeScanner ?: run {
+            appendLog("蓝牙不可用")
+            return
+        }
+        _scanResults.value = emptyList()
+        _state.value = ConnectionState.SCANNING
+        // 服务 UUID 全称是推断（未确认），扫描过滤用推断出的全称；
+        // 若过滤不到设备，可在实机上核对广播里的服务 UUID 再改。
+        val filter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(Protocol.SERVICE_UUID))
+            .build()
+        scanner.startScan(
+            listOf(filter),
+            ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build(),
+            scanCallback,
+        )
+        appendLog("开始扫描（过滤服务 FFF0）…")
+    }
+
+    fun stopScan() {
+        adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+        if (_state.value == ConnectionState.SCANNING) _state.value = ConnectionState.IDLE
+    }
+
+    private val scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val device = result.device
+            val current = _scanResults.value
+            if (current.none { it.address == device.address }) {
+                _scanResults.value = current + device
+                appendLog("发现设备：${device.name ?: "(无名)"} ${device.address}")
+            }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            appendLog("扫描失败：$errorCode")
+            _state.value = ConnectionState.IDLE
+        }
+    }
+
+    // ---- 连接 ----
+
+    /** 连接入口。原 App 的连接超时为 5 秒，由系统层处理。 */
+    fun connectWithContext(context: Context, device: BluetoothDevice) {
+        stopScan()
+        _state.value = ConnectionState.CONNECTING
+        appendLog("连接 ${device.address} …")
+        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                appendLog("已连接，开始发现服务…")
+                g.discoverServices()
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                appendLog("已断开（status=$status）")
+                onDisconnected?.invoke()
+                cleanupAfterDisconnect()
+            }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                appendLog("发现服务失败：$status")
+                disconnect()
+                return
+            }
+            // 原 App 做法：服务 UUID str128 的第 4–16 位与 "FFF0" 比较。
+            val service = g.services.firstOrNull { svc ->
+                val s128 = svc.uuid.toString()
+                s128.length >= 16 && s128.substring(4, 8).equals(
+                    Protocol.SERVICE_UUID_16,
+                    ignoreCase = true,
+                )
+            }
+            if (service == null) {
+                appendLog("未找到服务 FFF0，断开")
+                disconnect()
+                return
+            }
+            // 特征 UUID 全称 == 比较。
+            val characteristic = service.characteristics.firstOrNull {
+                it.uuid == Protocol.CHARACTERISTIC_UUID
+            }
+            if (characteristic == null) {
+                appendLog("未找到特征 0000fff1-…，断开")
+                disconnect()
+                return
+            }
+            writeCharacteristic = characteristic
+            // 先订阅通知，再打开 CCCD（原 App 的顺序）。
+            g.setCharacteristicNotification(characteristic, true)
+            val cccd = characteristic.getDescriptor(Protocol.CCCD_UUID)
+            if (cccd != null) {
+                cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                g.writeDescriptor(cccd)
+            } else {
+                appendLog("警告：未找到 CCCD 00002902，通知可能收不到 LF 上报")
+            }
+            devicePassword = null
+            _deviceInfo.value = DeviceInfo()
+            _state.value = ConnectionState.CONNECTED
+            appendLog("已连接并订阅通知，等待设备上报 LF<密码>…")
+            startSendLoop()
+        }
+
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            onNotification(characteristic.value)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            onNotification(value)
+        }
+    }
+
+    private fun onNotification(bytes: ByteArray) {
+        val text = bytes.toString(Charset.forName("UTF-8"))
+        rxBuffer.append(text)
+        var idx = rxBuffer.indexOf("\r\n")
+        while (idx >= 0) {
+            val line = rxBuffer.substring(0, idx).trim()
+            rxBuffer.delete(0, idx + 2)
+            if (line.isNotEmpty()) handleLine(line)
+            idx = rxBuffer.indexOf("\r\n")
+        }
+        // 没有换行符的残行留在 buffer 里等下一包；原 App 也是按行分发的。
+    }
+
+    private fun handleLine(line: String) {
+        when {
+            line.startsWith("LF") && line.length == 8 -> {
+                devicePassword = line.substring(2)
+                _deviceInfo.value = _deviceInfo.value.copy(devicePasswordReceived = true)
+                appendLog("收到 LF 上报（密码已保存用于本地比对，不显示明文）")
+            }
+            line.startsWith("DH") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(weakLaser = it)
+                appendLog("弱功率上报：激光 weak=$it")
+            }
+            line.startsWith("CH") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(weakLed = it)
+                appendLog("弱功率上报：LED weak=$it")
+            }
+            line.startsWith("MH") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(weakLedMulti = it)
+                appendLog("弱功率上报：多灯 weak=$it")
+            }
+            line.startsWith("DI") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(maxLaser = it)
+                appendLog("最大值上报：激光 max=$it")
+            }
+            line.startsWith("CI") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(maxLed = it)
+                appendLog("最大值上报：LED max=$it")
+            }
+            line.startsWith("MI") -> parseIntAfter(line, 2)?.let {
+                _deviceInfo.value = _deviceInfo.value.copy(maxLedMulti = it)
+                appendLog("最大值上报：多灯 max=$it")
+            }
+            line.startsWith("DL") -> _deviceInfo.value =
+                _deviceInfo.value.copy(laserLocked = line == "DL0")
+            line.startsWith("CL") -> _deviceInfo.value =
+                _deviceInfo.value.copy(ledLocked = line == "CL0")
+            line.startsWith("ML") -> _deviceInfo.value =
+                _deviceInfo.value.copy(ledMultiLocked = line == "ML0")
+            line.startsWith("LD") -> _deviceInfo.value =
+                _deviceInfo.value.copy(protectionEnabled = line == "LD0")
+            else -> appendLog("通知：$line")
+        }
+    }
+
+    private fun parseIntAfter(line: String, start: Int): Int? =
+        line.substring(start).toIntOrNull()
+
+    // ---- 认证（本地比对，密码不发给设备） ----
+
+    /**
+     * 返回 null 表示认证通过（已发 "SLE)"），否则返回错误原因。
+     * 密码绝不发往设备；只与设备上报的 LF 密码做本地 == 比较。
+     */
+    fun authenticate(input: String): String? {
+        if (!Protocol.isValidPassword(input)) return "密码必须是 6 位纯数字"
+        val expected = devicePassword ?: return "尚未收到设备上报的 LF<密码>，请稍等再试"
+        if (input != expected) return "密码错误"
+        write(Protocol.UNLOCK_COMMAND)
+        _state.value = ConnectionState.AUTHENTICATED
+        appendLog("密码比对通过，已发 SLE) 解锁")
+        return null
+    }
+
+    val isAuthenticated: Boolean
+        get() = _state.value == ConnectionState.AUTHENTICATED
+
+    // ---- 发送（30ms 逐条队列，无响应写） ----
+
+    /** 入队；发送层统一补 "\r\n"，UTF-8 编码。 */
+    fun write(command: String) {
+        synchronized(sendQueue) { sendQueue.addLast(command) }
+    }
+
+    private fun startSendLoop() {
+        sendJob?.cancel()
+        sendJob = scope.launch {
+            while (true) {
+                val cmd: String? = synchronized(sendQueue) {
+                    if (sendQueue.isEmpty()) null else sendQueue.removeFirst()
+                }
+                if (cmd != null) {
+                    writeNow(cmd)
+                    delay(Protocol.SEND_QUEUE_INTERVAL_MS)
+                } else {
+                    delay(10)
+                }
+            }
+        }
+    }
+
+    private fun writeNow(command: String) {
+        val characteristic = writeCharacteristic ?: return
+        val g = gatt ?: return
+        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        characteristic.value = (command + "\r\n").toByteArray(Charset.forName("UTF-8"))
+        g.writeCharacteristic(characteristic)
+    }
+
+    // ---- 断开（先关断再断开） ----
+
+    /**
+     * 断开连接：先尽力发 SIB1 全关，再关闭 GATT。
+     * 写是无响应写，关断命令只保证已入队发出，不等回包。
+     */
+    fun disconnect() {
+        val g = gatt ?: run {
+            cleanupAfterDisconnect()
+            return
+        }
+        scope.launch {
+            writeNow(Protocol.TURN_OFF_COMMAND)
+            delay(120)
+            try {
+                g.disconnect()
+            } catch (_: Exception) {
+            }
+            try {
+                g.close()
+            } catch (_: Exception) {
+            }
+            cleanupAfterDisconnect()
+        }
+    }
+
+    private fun cleanupAfterDisconnect() {
+        sendJob?.cancel()
+        sendJob = null
+        synchronized(sendQueue) { sendQueue.clear() }
+        writeCharacteristic = null
+        gatt = null
+        devicePassword = null
+        _state.value = ConnectionState.DISCONNECTED
+    }
+}
