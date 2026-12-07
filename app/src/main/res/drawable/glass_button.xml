@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GlassButton：毛玻璃次按钮。按压提亮、禁用变淡，圆角 16dp。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/glass_radius_button" />
+            <solid android:color="#0DFFFFFF" />
+            <stroke
+                android:width="@dimen/glass_stroke"
+                android:color="#26FFFFFF" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/glass_radius_button" />
+            <gradient
+                android:angle="135"
+                android:endColor="#26FFFFFF"
+                android:startColor="#40FFFFFF"
+                android:type="linear" />
+            <stroke
+                android:width="@dimen/glass_stroke"
+                android:color="@color/glass_stroke_strong" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/glass_radius_button" />
+            <gradient
+                android:angle="135"
+                android:endColor="@color/glass_fill_bottom"
+                android:startColor="@color/glass_fill_top"
+                android:type="linear" />
+            <stroke
+                android:width="@dimen/glass_stroke"
+                android:color="@color/glass_stroke" />
+        </shape>
+    </item>
+</selector>
