@@ -1,0 +1,346 @@
+package com.longli.sanwumorse
+
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.longli.sanwumorse.ble.Protocol
+import com.longli.sanwumorse.ble.TorchBleManager
+import com.longli.sanwumorse.databinding.ActivityMainBinding
+import com.longli.sanwumorse.databinding.DialogMorseSettingsBinding
+import com.longli.sanwumorse.morse.MorseSender
+import com.longli.sanwumorse.morse.MorseSettings
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+/**
+ * 方案 B 测试工具主界面（单 Activity，内含两个页面）。
+ *
+ * 界面流程（用户 2026-12-08 01:35 定）：
+ * 主页（扫描 / 连接 / 认证 / 手动验证）
+ *   → “模式编辑”区点“摩斯码实时播放”
+ *   → 播放页：输入莫斯数字码（0/1）→ 点“设置参数”进设置页 → 保存
+ *   → 点“设置参数”旁边的“下发到设备”，按已保存的参数把莫斯码下发到设备播放。
+ *
+ * 没用新 Activity：BLE 管理器是本 Activity 私有的实例，建新 Activity 要把
+ * BLE 改成单例/前台服务才能跨页不断连接，改动大；同一 Activity 内切页面
+ * （layoutMain / layoutPlayback 互斥显示）改动最小且能跑通，AndroidManifest
+ * 不用新增注册。
+ *
+ * 流程：扫描（过滤 FFF0）→ 选设备连接 → 订阅通知等 LF 上报 →
+ * 输入 6 位密码本地比对 → 通过发 "SLE)" 解锁 → 下发莫斯码。
+ *
+ * 安全行为：未解锁不发任何莫斯码命令；发送结束自动关断；
+ * 切后台（onPause）立即停止发送并关断；断开连接时先发 SIB1 再断开。
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var ble: TorchBleManager
+    private lateinit var sender: MorseSender
+    private lateinit var settings: MorseSettings
+
+    private val foundDevices = mutableListOf<BluetoothDevice>()
+    private lateinit var deviceAdapter: ArrayAdapter<String>
+    private var selectedDevice: BluetoothDevice? = null
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.all { it }) {
+            ble.startScan()
+        } else {
+            toast("需要蓝牙权限才能扫描")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        settings = MorseSettings.load(applicationContext)
+
+        ble = TorchBleManager(applicationContext)
+        sender = MorseSender(ble, lifecycleScope)
+        sender.onProgress = { p ->
+            runOnUiThread {
+                binding.tvProgress.text =
+                    "发送中：第 ${p.index + 1}/${p.total} 位，${if (p.bit == '1') "亮" else "灭"}"
+            }
+        }
+        sender.onFinished = { stopped ->
+            runOnUiThread {
+                binding.tvProgress.text = if (stopped) "已停止，已关断" else "发送完成，已关断"
+                updateSendButtons()
+            }
+        }
+        ble.onDisconnected = {
+            runOnUiThread {
+                sender.stop()
+                binding.tvProgress.text = "已断开，已关断"
+                updateSendButtons()
+            }
+        }
+
+        // 播放页返回键：先回主页，不直接退出 App。
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.layoutPlayback.visibility == View.VISIBLE) {
+                    showPlayback(false)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        deviceAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+        binding.lvDevices.adapter = deviceAdapter
+        binding.lvDevices.setOnItemClickListener { _, _, position, _ ->
+            selectedDevice = foundDevices.getOrNull(position)
+            binding.tvSelected.text = selectedDevice?.let {
+                "已选：${it.name ?: "(无名)"} ${it.address}"
+            } ?: "未选设备"
+            updateSendButtons()
+        }
+
+        binding.btnScan.setOnClickListener { requestPermissionsAndScan() }
+        binding.btnConnect.setOnClickListener {
+            val device = selectedDevice ?: run {
+                toast("先在列表里选一个设备")
+                return@setOnClickListener
+            }
+            ble.connectWithContext(applicationContext, device)
+        }
+        binding.btnDisconnect.setOnClickListener { ble.disconnect() }
+
+        binding.btnUnlock.setOnClickListener {
+            val input = binding.etPassword.text.toString().trim()
+            val error = ble.authenticate(input)
+            if (error == null) {
+                toast("认证通过，已发 SLE)")
+            } else {
+                toast(error)
+            }
+            updateSendButtons()
+        }
+
+        binding.btnTestOn.setOnClickListener { manualPower(100) }
+        binding.btnTestOff.setOnClickListener { manualPower(0) }
+        binding.btnTurnOff.setOnClickListener {
+            if (!ble.isAuthenticated) return@setOnClickListener toast("请先认证")
+            ble.write(Protocol.TURN_OFF_COMMAND)
+        }
+
+        // 模式编辑 → 摩斯码实时播放页。
+        binding.btnOpenPlayback.setOnClickListener { showPlayback(true) }
+        binding.btnBackToMain.setOnClickListener {
+            if (sender.isSending) sender.stop()
+            showPlayback(false)
+        }
+        binding.btnSettings.setOnClickListener { openSettingsDialog() }
+        binding.btnDownload.setOnClickListener { startSending() }
+        binding.btnStop.setOnClickListener {
+            sender.stop()
+            binding.tvProgress.text = "已停止，已关断"
+            updateSendButtons()
+        }
+
+        lifecycleScope.launch { ble.state.collectLatest { updateSendButtons() } }
+        lifecycleScope.launch { ble.log.collectLatest { binding.tvLog.text = it } }
+        lifecycleScope.launch {
+            ble.scanResults.collectLatest { devices ->
+                foundDevices.clear()
+                foundDevices.addAll(devices)
+                deviceAdapter.clear()
+                deviceAdapter.addAll(devices.map { "${it.name ?: "(无名)"} ${it.address}" })
+            }
+        }
+        lifecycleScope.launch {
+            ble.deviceInfo.collectLatest { info ->
+                binding.tvDeviceInfo.text = buildString {
+                    append("LF 上报：${if (info.devicePasswordReceived) "已收到" else "未收到"}")
+                    append("　弱功率：激光 ${info.weakLaser} / LED ${info.weakLed} / 多灯 ${info.weakLedMulti}")
+                    append("\n最大值：激光 ${info.maxLaser ?: "-"} / LED ${info.maxLed ?: "-"} / 多灯 ${info.maxLedMulti ?: "-"}")
+                }
+            }
+        }
+        refreshSettingsSummary()
+        updateSendButtons()
+    }
+
+    /** 切后台立即停止发送并关断，不后台常驻。 */
+    override fun onPause() {
+        if (sender.isSending) sender.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ble.disconnect()
+        super.onDestroy()
+    }
+
+    /** 主页 / 播放页切换（同一 Activity 内互斥显示）。 */
+    private fun showPlayback(show: Boolean) {
+        binding.layoutMain.visibility = if (show) View.GONE else View.VISIBLE
+        binding.layoutPlayback.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) refreshSettingsSummary()
+        updateSendButtons()
+    }
+
+    private fun refreshSettingsSummary() {
+        binding.tvSettingsSummary.text = settings.summary()
+    }
+
+    /** “设置参数”弹窗：间隔时间、开始功率、结束功率、光源；点保存持久化。 */
+    private fun openSettingsDialog() {
+        val dialogBinding = DialogMorseSettingsBinding.inflate(layoutInflater)
+        dialogBinding.etSettingsInterval.setText(settings.intervalMs.toString())
+        dialogBinding.etSettingsStartPower.setText(settings.startPercent.toString())
+        dialogBinding.etSettingsEndPower.setText(settings.endPercent.toString())
+        when (settings.channel) {
+            Protocol.Channel.LASER -> dialogBinding.rbSettingsLaser.isChecked = true
+            Protocol.Channel.LED_MULTI -> dialogBinding.rbSettingsMulti.isChecked = true
+            else -> dialogBinding.rbSettingsLed.isChecked = true
+        }
+        when (settings.mode) {
+            MorseSender.SendMode.SWITCH -> dialogBinding.rbSettingsSwitch.isChecked = true
+            else -> dialogBinding.rbSettingsPower.isChecked = true
+        }
+        dialogBinding.cbSettingsRugby.isChecked = settings.isRugby
+
+        AlertDialog.Builder(this)
+            .setTitle("设置参数")
+            .setView(dialogBinding.root)
+            .setPositiveButton("保存") { _, _ ->
+                val interval = dialogBinding.etSettingsInterval.text.toString().toLongOrNull()
+                val start = dialogBinding.etSettingsStartPower.text.toString().toIntOrNull()
+                val end = dialogBinding.etSettingsEndPower.text.toString().toIntOrNull()
+                if (interval == null || start == null || end == null) {
+                    toast("间隔时间和功率都请输入数字")
+                    return@setPositiveButton
+                }
+                val channel = when (dialogBinding.rgSettingsChannel.checkedRadioButtonId) {
+                    R.id.rbSettingsLaser -> Protocol.Channel.LASER
+                    R.id.rbSettingsMulti -> Protocol.Channel.LED_MULTI
+                    else -> Protocol.Channel.LED
+                }
+                val mode = if (dialogBinding.rbSettingsSwitch.isChecked) {
+                    MorseSender.SendMode.SWITCH
+                } else {
+                    MorseSender.SendMode.POWER
+                }
+                val newSettings = MorseSettings(
+                    intervalMs = interval,
+                    startPercent = start,
+                    endPercent = end,
+                    channel = channel,
+                    mode = mode,
+                    isRugby = dialogBinding.cbSettingsRugby.isChecked,
+                )
+                val error = newSettings.validate()
+                if (error != null) {
+                    toast(error)
+                    return@setPositiveButton
+                }
+                settings = newSettings
+                settings.save(applicationContext)
+                refreshSettingsSummary()
+                toast("参数已保存")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun requestPermissionsAndScan() {
+        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) ble.startScan() else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /**
+     * 手动验证通道：发当前设置里选中的通道的功率命令。
+     * percent=100 时按换算公式发 raw；percent=0 时发字面功率 0（SDB0/SCB0/SMB0），
+     * 用来验证字面 0 是否合法——按公式算 0% 会得到 raw=weak（弱亮），那不是灭。
+     */
+    private fun manualPower(percent: Int) {
+        if (!ble.isAuthenticated) return toast("请先认证")
+        val channel = settings.channel
+        val raw = if (percent == 0) {
+            0
+        } else {
+            val info = ble.deviceInfo.value
+            val (weak, max, locked) = when (channel) {
+                Protocol.Channel.LASER -> Triple(info.weakLaser, info.maxLaser, info.laserLocked)
+                Protocol.Channel.LED -> Triple(info.weakLed, info.maxLed, info.ledLocked)
+                Protocol.Channel.LED_MULTI ->
+                    Triple(info.weakLedMulti, info.maxLedMulti, info.ledMultiLocked)
+            }
+            Protocol.powerRaw(percent, weak, max, locked)
+        }
+        ble.write(Protocol.powerCommand(channel, raw))
+    }
+
+    /** “下发到设备”：按已保存的设置参数，把输入的莫斯码实时逐位下发。 */
+    private fun startSending() {
+        if (!ble.isAuthenticated) return toast("请先认证")
+        if (sender.isSending) return toast("正在发送中")
+        val bits = binding.etBits.text.toString().trim()
+        if (!Protocol.isValidBits(bits)) {
+            toast("输入只允许 0/1，其他字符请删掉")
+            return
+        }
+        sender.send(
+            bits = bits,
+            bitWidthMs = settings.intervalMs,
+            startPercent = settings.startPercent,
+            endPercent = settings.endPercent,
+            channel = settings.channel,
+            mode = settings.mode,
+            isRugby = settings.isRugby,
+        )
+        binding.tvProgress.text = "发送中：共 ${bits.length} 位"
+        updateSendButtons()
+    }
+
+    private fun updateSendButtons() {
+        val authenticated = ble.isAuthenticated
+        val sending = sender.isSending
+        binding.btnDownload.isEnabled = authenticated && !sending
+        binding.btnSettings.isEnabled = !sending
+        binding.btnStop.isEnabled = sending
+        binding.btnTestOn.isEnabled = authenticated
+        binding.btnTestOff.isEnabled = authenticated
+        binding.btnTurnOff.isEnabled = authenticated
+        binding.tvStatus.text = when (ble.state.value) {
+            TorchBleManager.ConnectionState.AUTHENTICATED -> "状态：已认证"
+            TorchBleManager.ConnectionState.CONNECTED -> "状态：已连接，未认证"
+            TorchBleManager.ConnectionState.CONNECTING -> "状态：连接中…"
+            TorchBleManager.ConnectionState.SCANNING -> "状态：扫描中…"
+            TorchBleManager.ConnectionState.DISCONNECTED -> "状态：已断开"
+            TorchBleManager.ConnectionState.IDLE -> "状态：未连接"
+        }
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+}
