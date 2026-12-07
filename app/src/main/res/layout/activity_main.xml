@@ -74,34 +74,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="认证：输入设备密码（6 位数字），App 在本地与设备上报的 LF 密码比对"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/etPassword"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="6 位数字密码"
-                android:inputType="numberPassword"
-                android:maxLength="6" />
-
-            <Button
-                android:id="@+id/btnUnlock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="认证解锁（发 SLE)）" />
-
-            <Button
-                android:id="@+id/btnSkipAuth"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="没有密码，直接使用" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="手动验证通道（认证后可用）"
+                android:text="手动验证（先在原 App 过认证）"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -129,6 +102,40 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="关断 SIB1" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnSibLaserOn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="激光开" />
+
+                <Button
+                    android:id="@+id/btnSibLaserOff"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="激光关" />
+
+                <Button
+                    android:id="@+id/btnSibLedOn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="LED开" />
+
+                <Button
+                    android:id="@+id/btnSibLedOff"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="LED关" />
             </LinearLayout>
 
             <TextView
