@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="间隔时间（ms，每位时长，50–5000）" />
+
+        <EditText
+            android:id="@+id/etSettingsInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="缺省 200"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="开始功率百分比值（亮位开始时发的功率，0–100）" />
+
+        <EditText
+            android:id="@+id/etSettingsStartPower"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="缺省 100"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="结束功率百分比值（亮位结束时发的功率，0–100；与开始相同则每位只发一次）" />
+
+        <EditText
+            android:id="@+id/etSettingsEndPower"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="缺省 100"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="选择光源" />
+
+        <RadioGroup
+            android:id="@+id/rgSettingsChannel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/rbSettingsLed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="LED 普通 SCB" />
+
+            <RadioButton
+                android:id="@+id/rbSettingsLaser"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="激光 SDB" />
+
+            <RadioButton
+                android:id="@+id/rbSettingsMulti"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="多灯 SMB" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="发送方式" />
+
+        <RadioGroup
+            android:id="@+id/rgSettingsMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/rbSettingsPower"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="功率命令（缺省）" />
+
+            <RadioButton
+                android:id="@+id/rbSettingsSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="SIB 开关命令（开始/结束功率不适用）" />
+        </RadioGroup>
+
+        <CheckBox
+            android:id="@+id/cbSettingsRugby"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="rugby 机型（LED 开用 SIB6）" />
+    </LinearLayout>
+</ScrollView>
