@@ -15,9 +15,8 @@ jobs:
           java-version: "17"
           distribution: "temurin"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Runner 自带 Android SDK（含 Platform 34），不再用 setup-android
+      # 装它（上一版它默认装 Platform 36，sdkmanager 报错退出 1）。
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v3
         with:
