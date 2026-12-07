@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GlassCard：毛玻璃卡片。顶部渐变高光（上亮下暗）+ 白色半透明描边，圆角 20dp。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="@dimen/glass_radius_card" />
+    <gradient
+        android:angle="135"
+        android:endColor="@color/glass_fill_bottom"
+        android:startColor="@color/glass_fill_top"
+        android:type="linear" />
+    <stroke
+        android:width="@dimen/glass_stroke"
+        android:color="@color/glass_stroke" />
+</shape>
