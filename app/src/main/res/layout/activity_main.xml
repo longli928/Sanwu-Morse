@@ -82,27 +82,27 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btnTestOn"
+                <SeekBar
+                    android:id="@+id/sbPower"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="亮 100%" />
+                    android:max="1000"
+                    android:progress="1000" />
 
-                <Button
-                    android:id="@+id/btnTestOff"
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/tvPowerPercent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="灭（功率 0）" />
-
-                <Button
-                    android:id="@+id/btnTurnOff"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="关断 SIB1" />
+                    android:text="100.0%" />
             </LinearLayout>
+
+            <Button
+                android:id="@+id/btnTurnOff"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="关断 SIB1" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -248,6 +248,26 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="未发送" />
+
+            <Button
+                android:id="@+id/btnSavePreset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="保存当前模式" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="已保存的模式（点一下直接下发，长按删除）"
+                android:textStyle="bold" />
+
+            <ListView
+                android:id="@+id/lvPresets"
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:layout_marginTop="8dp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
