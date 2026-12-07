@@ -8,9 +8,11 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import android.widget.ImageView
+import com.longli.sanwumorse.ble.LogFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,8 +119,8 @@ object WallpaperBackground {
         // 1) 先把当前壁纸画成小图（一次绘制，很便宜），算指纹。
         val small = loadWallpaperSmall(app) ?: return@withContext Theme(
             bitmap = null,
-            isDark = true, // 默认背景是深色渐变，按深色配文字
-            scrimColor = Glass.scrimColor(isDark = true),
+            isDark = false, // 取不到壁纸用天蓝默认背景，是浅色，按浅色配文字
+            scrimColor = Glass.scrimColor(isDark = false),
         )
         val fingerprint = fingerprint(small)
 
@@ -132,6 +134,7 @@ object WallpaperBackground {
             if (cached != null) {
                 val lum = BlurUtil.averageLuminance(cached)
                 val isDark = lum < 0.45f
+                LogFile.append("壁纸：用文件缓存，亮度 ${"%.2f".format(lum)}，${if (isDark) "深色" else "浅色"}")
                 return@withContext Theme(cached, isDark, Glass.scrimColor(isDark))
             }
         }
@@ -146,25 +149,54 @@ object WallpaperBackground {
         }
         val lum = BlurUtil.averageLuminance(blurred)
         val isDark = lum < 0.45f
+        LogFile.append("壁纸：已模糊，亮度 ${"%.2f".format(lum)}，${if (isDark) "深色" else "浅色"}")
         Theme(blurred, isDark, Glass.scrimColor(isDark))
     }
 
-    /** 把系统壁纸画成小图（宽约 270px）；取不到壁纸返回 null。 */
+    /** 把系统壁纸画成小图（宽约 270px）；取不到壁纸返回 null（用天蓝默认背景）。 */
     private fun loadWallpaperSmall(app: Context): Bitmap? {
         val drawable = runCatching {
             WallpaperManager.getInstance(app).drawable
-        }.getOrNull() ?: return null
-        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
-        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
-        val scale = BLUR_TARGET_WIDTH.toFloat() / w
-        val targetH = maxOf(1, (h * scale).toInt())
-        return runCatching {
-            val bmp = Bitmap.createBitmap(BLUR_TARGET_WIDTH, targetH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            drawable.setBounds(0, 0, BLUR_TARGET_WIDTH, targetH)
-            drawable.draw(canvas)
-            bmp
         }.getOrNull()
+        if (drawable == null) {
+            LogFile.append("壁纸：取不到系统壁纸（getDrawable 返回 null），用天蓝默认背景")
+            return null
+        }
+        val iw = drawable.intrinsicWidth
+        val ih = drawable.intrinsicHeight
+        LogFile.append("壁纸：${drawable.javaClass.simpleName}，原始尺寸 ${iw}x${ih}")
+        return runCatching {
+            if (iw > 0 && ih > 0) {
+                val scale = BLUR_TARGET_WIDTH.toFloat() / iw
+                val targetH = maxOf(1, (ih * scale).toInt())
+                drawToBitmap(drawable, BLUR_TARGET_WIDTH, targetH)
+            } else {
+                // intrinsic 尺寸拿不到（部分主题壁纸 / 系统壁纸会这样）：
+                // 按屏幕尺寸画出来再缩到 270 宽，而不是直接放弃。
+                val metrics = app.resources.displayMetrics
+                val full = drawToBitmap(
+                    drawable,
+                    metrics.widthPixels,
+                    metrics.heightPixels,
+                ) ?: return@runCatching null
+                BlurUtil.downscaleToWidth(full, BLUR_TARGET_WIDTH)
+            }
+        }.getOrNull().also {
+            if (it == null) {
+                LogFile.append("壁纸：画位图失败，用天蓝默认背景")
+            } else {
+                LogFile.append("壁纸：小图 ${it.width}x${it.height}")
+            }
+        }
+    }
+
+    /** 把 drawable 按指定尺寸画成位图（intrinsic 尺寸无效时也可用显式 bounds 画）。 */
+    private fun drawToBitmap(drawable: Drawable, w: Int, h: Int): Bitmap? {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, w, h)
+        drawable.draw(canvas)
+        return bmp
     }
 
     /** 指纹：小图采样像素的简易哈希，供判断壁纸是否换过。 */
