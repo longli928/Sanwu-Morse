@@ -10,11 +10,10 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.os.ParcelUuid
+import android.location.LocationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,8 +58,9 @@ class TorchBleManager(context: Context) {
         val protectionEnabled: Boolean? = null,
     )
 
+    private val appContext = context.applicationContext
     private val bluetoothManager =
-        context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val adapter: BluetoothAdapter? = bluetoothManager.adapter
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -73,8 +73,15 @@ class TorchBleManager(context: Context) {
     private val _deviceInfo = MutableStateFlow(DeviceInfo())
     val deviceInfo: StateFlow<DeviceInfo> = _deviceInfo.asStateFlow()
 
-    private val _scanResults = MutableStateFlow<List<BluetoothDevice>>(emptyList())
-    val scanResults: StateFlow<List<BluetoothDevice>> = _scanResults.asStateFlow()
+    /** 一条扫描结果：设备 + 名称 + 信号强度。列表按这个显示，用户自己认手电。 */
+    data class ScannedDevice(
+        val device: BluetoothDevice,
+        val name: String?,
+        val rssi: Int,
+    )
+
+    private val _scanResults = MutableStateFlow<List<ScannedDevice>>(emptyList())
+    val scanResults: StateFlow<List<ScannedDevice>> = _scanResults.asStateFlow()
 
     /** 设备上报的密码（LF 行）。只用于本地比对，绝不写入日志、绝不明文显示。 */
     private var devicePassword: String? = null
@@ -91,31 +98,66 @@ class TorchBleManager(context: Context) {
         _log.value = (_log.value + line + "\n").takeLast(8000)
     }
 
-    // ---- 扫描（过滤服务 FFF0） ----
+    // ---- 扫描（不过滤，全量扫描） ----
+    //
+    // 原来按服务 UUID FFF0 过滤扫描，但 FFF0 全称是推断、未确认，
+    // 手电广播包里很可能根本不带这个服务 UUID，过滤扫描就会一个设备
+    // 都找不到。改成不过滤：列表显示全部附近 BLE 设备（名称 / MAC /
+    // RSSI），让用户自己认手电点连接。连接后发现服务时仍按 FFF0 比较
+    // （那是服务发现阶段的比较，不是广播过滤），逻辑不变。
+    // 10 秒超时自动停扫；扫描前先检查蓝牙与定位开关。
+
+    private var scanTimeoutJob: Job? = null
 
     fun startScan() {
-        val scanner = adapter?.bluetoothLeScanner ?: run {
+        if (adapter == null) {
+            appendLog("蓝牙不可用")
+            return
+        }
+        if (adapter.isEnabled == false) {
+            appendLog("请先打开蓝牙")
+            return
+        }
+        val locationManager =
+            appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val locationOn = locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+            locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+        if (!locationOn) {
+            appendLog("请先打开定位服务（安卓 BLE 扫描需要）")
+            return
+        }
+        val scanner = adapter.bluetoothLeScanner ?: run {
             appendLog("蓝牙不可用")
             return
         }
         _scanResults.value = emptyList()
         _state.value = ConnectionState.SCANNING
-        // 服务 UUID 全称是推断（未确认），扫描过滤用推断出的全称；
-        // 若过滤不到设备，可在实机上核对广播里的服务 UUID 再改。
-        val filter = ScanFilter.Builder()
-            .setServiceUuid(ParcelUuid(Protocol.SERVICE_UUID))
-            .build()
         scanner.startScan(
-            listOf(filter),
+            null,
             ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build(),
             scanCallback,
         )
-        appendLog("开始扫描（过滤服务 FFF0）…")
+        appendLog("开始扫描（不过滤，显示全部设备）…")
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = scope.launch {
+            delay(10_000)
+            if (_state.value == ConnectionState.SCANNING) {
+                val found = _scanResults.value.size
+                stopScan()
+                if (found == 0) {
+                    appendLog("10 秒内未发现设备")
+                } else {
+                    appendLog("扫描超时，已停止，共发现 $found 个设备")
+                }
+            }
+        }
     }
 
     fun stopScan() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
         adapter?.bluetoothLeScanner?.stopScan(scanCallback)
         if (_state.value == ConnectionState.SCANNING) _state.value = ConnectionState.IDLE
     }
@@ -123,17 +165,39 @@ class TorchBleManager(context: Context) {
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device
+            val entry = ScannedDevice(device, device.name, result.rssi)
             val current = _scanResults.value
-            if (current.none { it.address == device.address }) {
-                _scanResults.value = current + device
-                appendLog("发现设备：${device.name ?: "(无名)"} ${device.address}")
+            val index = current.indexOfFirst { it.device.address == device.address }
+            _scanResults.value = if (index >= 0) {
+                // 同一设备重复出现只刷新 RSSI，不重复记日志。
+                current.toMutableList().also { it[index] = entry }
+            } else {
+                current + entry
+            }
+            if (index < 0) {
+                appendLog(
+                    "发现设备：${device.name ?: "(无名)"} ${device.address} " +
+                        "RSSI ${result.rssi} dBm",
+                )
             }
         }
 
         override fun onScanFailed(errorCode: Int) {
-            appendLog("扫描失败：$errorCode")
+            scanTimeoutJob?.cancel()
+            scanTimeoutJob = null
+            appendLog("扫描失败：$errorCode（${scanErrorText(errorCode)}）")
             _state.value = ConnectionState.IDLE
         }
+    }
+
+    /** ScanCallback 错误码翻译（ScanCallback.SCAN_FAILED_*）。 */
+    private fun scanErrorText(errorCode: Int): String = when (errorCode) {
+        1 -> "扫描已在进行中"
+        2 -> "应用注册失败（重启 App/手机再试）"
+        3 -> "内部错误"
+        4 -> "功能不支持"
+        5 -> "已达扫描上限"
+        else -> "未知错误"
     }
 
     // ---- 连接 ----
