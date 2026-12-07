@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Toast
@@ -24,8 +23,11 @@ import com.longli.sanwumorse.databinding.ActivityMainBinding
 import com.longli.sanwumorse.databinding.DialogMorseSettingsBinding
 import com.longli.sanwumorse.morse.MorsePreset
 import com.longli.sanwumorse.morse.MorsePresetStore
-import com.longli.sanwumorse.morse.MorseSender
 import com.longli.sanwumorse.morse.MorseSettings
+import com.longli.sanwumorse.morse.MorseSender
+import com.longli.sanwumorse.ui.Glass
+import com.longli.sanwumorse.ui.GlassArrayAdapter
+import com.longli.sanwumorse.ui.WallpaperBackground
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -60,12 +62,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settings: MorseSettings
 
     private val foundDevices = mutableListOf<TorchBleManager.ScannedDevice>()
-    private lateinit var deviceAdapter: ArrayAdapter<String>
+    private lateinit var deviceAdapter: GlassArrayAdapter
     private var selectedDevice: BluetoothDevice? = null
 
     /** 已保存的莫斯码模式（SharedPreferences 持久化）。 */
     private var presets = mutableListOf<MorsePreset>()
-    private lateinit var presetAdapter: ArrayAdapter<String>
+    private lateinit var presetAdapter: GlassArrayAdapter
+    /** 当前壁纸明暗（默认深色，与兜底渐变背景一致，壁纸算好后由回调更新）。 */
+    private var wallpaperDark = true
     /** 拉条节流：上次下发功率的时间与进度（拖动太快时 50ms 最多发一次，停下时补发最终值）。 */
     private var lastPowerSendMs = 0L
     private var lastPowerProgress = -1
@@ -89,6 +93,16 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 毛玻璃背景：手机壁纸预模糊版，全 App 共用一份；先按深色兜底配文字，
+        // 壁纸算好（或换壁纸）后回调 applyWallpaperTheme 更新文字和遮罩。
+        applyWallpaperTheme(true)
+        WallpaperBackground.init(applicationContext)
+        WallpaperBackground.observe(
+            lifecycleScope,
+            binding.ivWallpaper,
+            binding.viewScrim,
+        ) { isDark -> applyWallpaperTheme(isDark) }
 
         settings = MorseSettings.load(applicationContext)
 
@@ -126,7 +140,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        deviceAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+        deviceAdapter = GlassArrayAdapter(this)
         binding.lvDevices.adapter = deviceAdapter
         binding.lvDevices.setOnItemClickListener { _, _, position, _ ->
             selectedDevice = foundDevices.getOrNull(position)?.device
@@ -190,14 +204,14 @@ class MainActivity : AppCompatActivity() {
 
         // 已保存的模式列表：点一下按这条的参数直接下发；长按删除。
         presets = MorsePresetStore.load(applicationContext)
-        presetAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+        presetAdapter = GlassArrayAdapter(this)
         binding.lvPresets.adapter = presetAdapter
         binding.lvPresets.setOnItemClickListener { _, _, position, _ ->
             presets.getOrNull(position)?.let { applyPreset(it) }
         }
         binding.lvPresets.setOnItemLongClickListener { _, _, position, _ ->
             val preset = presets.getOrNull(position) ?: return@setOnItemLongClickListener true
-            AlertDialog.Builder(this)
+            val deleteDialog = AlertDialog.Builder(this)
                 .setTitle("删除模式")
                 .setMessage("删掉“${preset.name}”？")
                 .setPositiveButton("删除") { _, _ ->
@@ -208,6 +222,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("取消", null)
                 .show()
+            Glass.styleDialog(deleteDialog)
             true
         }
         binding.btnSavePreset.setOnClickListener { saveCurrentAsPreset() }
@@ -336,6 +351,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+            .also { Glass.styleDialog(it) }
     }
 
     private fun requestPermissionsAndScan() {
@@ -411,6 +427,10 @@ class MainActivity : AppCompatActivity() {
         val input = EditText(this).apply {
             setText(draft.autoName())
             selectAll()
+            background = ContextCompat.getDrawable(context, R.drawable.glass_textfield)
+            setTextColor(Glass.INK)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
         }
         AlertDialog.Builder(this)
             .setTitle("保存模式")
@@ -425,6 +445,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+            .also { Glass.styleDialog(it) }
     }
 
     /** 点列表条目：把这条的参数设为当前参数，码填进输入框，直接下发。 */
@@ -487,6 +508,39 @@ class MainActivity : AppCompatActivity() {
             TorchBleManager.ConnectionState.DISCONNECTED -> "状态：已断开"
             TorchBleManager.ConnectionState.IDLE -> "状态：未连接"
         }
+    }
+
+    /**
+     * 按壁纸明暗调整文字颜色：深壁纸用暖白字，浅壁纸用墨字。
+     * 主按钮（竹青底）一直白字；次按钮文字跟壁纸走；列表项通过适配器刷新。
+     * 遮罩和壁纸位图由 WallpaperBackground.observe 直接写到 viewScrim / ivWallpaper。
+     */
+    private fun applyWallpaperTheme(isDark: Boolean) {
+        wallpaperDark = isDark
+        val primary = Glass.textPrimary(isDark)
+        val secondary = Glass.textSecondary(isDark)
+        binding.tvStatus.setTextColor(primary)
+        binding.tvDeviceInfo.setTextColor(secondary)
+        binding.tvSelected.setTextColor(secondary)
+        binding.tvPowerPercent.setTextColor(primary)
+        binding.tvSettingsSummary.setTextColor(secondary)
+        binding.tvProgress.setTextColor(secondary)
+        binding.tvLog.setTextColor(primary)
+        binding.tvTitleManual.setTextColor(primary)
+        binding.tvTitleMode.setTextColor(primary)
+        binding.tvTitleLog.setTextColor(primary)
+        binding.tvTitlePlayback.setTextColor(primary)
+        binding.tvTitlePresets.setTextColor(primary)
+        binding.etBits.setTextColor(primary)
+        binding.etBits.setHintTextColor(Glass.textHint(isDark))
+        listOf(
+            binding.btnConnect, binding.btnDisconnect, binding.btnTurnOff,
+            binding.btnSibLaserOn, binding.btnSibLaserOff, binding.btnSibLedOn,
+            binding.btnSibLedOff, binding.btnSettings, binding.btnStop,
+            binding.btnSavePreset, binding.btnExportLog, binding.btnBackToMain,
+        ).forEach { it.setTextColor(primary) }
+        if (::deviceAdapter.isInitialized) deviceAdapter.setDarkText(isDark)
+        if (::presetAdapter.isInitialized) presetAdapter.setDarkText(isDark)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
