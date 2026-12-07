@@ -3,9 +3,10 @@
         <item name="colorPrimary">@color/bamboo</item>
         <item name="colorOnPrimary">@color/paper</item>
         <item name="colorSecondary">@color/gold</item>
-        <!-- 壁纸加载前的底色：墨色，避免首帧闪白 -->
-        <item name="android:windowBackground">@color/ink</item>
-        <item name="android:statusBarColor">@color/ink</item>
-        <item name="android:navigationBarColor">@color/ink</item>
+        <!-- 壁纸加载前的底色：天蓝（与取不到壁纸时的默认背景一致，避免首帧闪黑） -->
+        <item name="android:windowBackground">@color/fallback_mid</item>
+        <!-- 沉浸式：状态栏 / 导航栏透明，内容延伸到栏下（MainActivity 里按系统栏高度留白） -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>
