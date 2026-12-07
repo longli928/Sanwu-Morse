@@ -1,5 +1,11 @@
 <resources>
     <style name="Theme.SanwuMorse" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#3F51B5</item>
+        <item name="colorPrimary">@color/bamboo</item>
+        <item name="colorOnPrimary">@color/paper</item>
+        <item name="colorSecondary">@color/gold</item>
+        <!-- 壁纸加载前的底色：墨色，避免首帧闪白 -->
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
     </style>
 </resources>
