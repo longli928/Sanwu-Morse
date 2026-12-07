@@ -79,7 +79,7 @@ data class MorseSettings(
         }
         val modeText = when (mode) {
             MorseSender.SendMode.POWER -> "功率命令"
-            MorseSender.SendMode.SWITCH -> "SIB 开关命令"
+            MorseSender.SendMode.SWITCH -> "开关命令"
         }
         return "间隔 ${intervalMs}ms　开始 $startPercent%　结束 $endPercent%" +
             "\n光源 $channelText　方式 $modeText" +
