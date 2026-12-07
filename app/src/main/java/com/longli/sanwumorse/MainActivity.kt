@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +22,8 @@ import com.longli.sanwumorse.ble.Protocol
 import com.longli.sanwumorse.ble.TorchBleManager
 import com.longli.sanwumorse.databinding.ActivityMainBinding
 import com.longli.sanwumorse.databinding.DialogMorseSettingsBinding
+import com.longli.sanwumorse.morse.MorsePreset
+import com.longli.sanwumorse.morse.MorsePresetStore
 import com.longli.sanwumorse.morse.MorseSender
 import com.longli.sanwumorse.morse.MorseSettings
 import kotlinx.coroutines.flow.collectLatest
@@ -58,6 +62,13 @@ class MainActivity : AppCompatActivity() {
     private val foundDevices = mutableListOf<TorchBleManager.ScannedDevice>()
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private var selectedDevice: BluetoothDevice? = null
+
+    /** 已保存的莫斯码模式（SharedPreferences 持久化）。 */
+    private var presets = mutableListOf<MorsePreset>()
+    private lateinit var presetAdapter: ArrayAdapter<String>
+    /** 拉条节流：上次下发功率的时间与进度（拖动太快时 50ms 最多发一次，停下时补发最终值）。 */
+    private var lastPowerSendMs = 0L
+    private var lastPowerProgress = -1
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -153,9 +164,54 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnSibLedOff.setOnClickListener { ble.write(Protocol.TURN_OFF_COMMAND) }
 
-        binding.btnTestOn.setOnClickListener { manualPower(100) }
-        binding.btnTestOff.setOnClickListener { manualPower(0) }
+        // 功率拉条：0–100%，步进 0.1%（max=1000）。拖动实时下发功率命令，
+        // 拖太快时 50ms 最多发一次，停下时补发最终值；拉到 0% 发字面功率 0（灭）。
+        binding.sbPower.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                binding.tvPowerPercent.text = "%.1f%%".format(progress / 10.0)
+                val now = System.currentTimeMillis()
+                if (now - lastPowerSendMs >= 50) {
+                    sendPowerPercent(progress / 10.0)
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar) {
+                // 停下时补发最终值（拖动中被节流漏掉的部分）。
+                if (seekBar.progress != lastPowerProgress) {
+                    sendPowerPercent(seekBar.progress / 10.0)
+                }
+            }
+        })
+
         binding.btnTurnOff.setOnClickListener { ble.write(Protocol.TURN_OFF_COMMAND) }
+
+        // 已保存的模式列表：点一下按这条的参数直接下发；长按删除。
+        presets = MorsePresetStore.load(applicationContext)
+        presetAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+        binding.lvPresets.adapter = presetAdapter
+        binding.lvPresets.setOnItemClickListener { _, _, position, _ ->
+            presets.getOrNull(position)?.let { applyPreset(it) }
+        }
+        binding.lvPresets.setOnItemLongClickListener { _, _, position, _ ->
+            val preset = presets.getOrNull(position) ?: return@setOnItemLongClickListener true
+            AlertDialog.Builder(this)
+                .setTitle("删除模式")
+                .setMessage("删掉“${preset.name}”？")
+                .setPositiveButton("删除") { _, _ ->
+                    presets.removeAt(position)
+                    MorsePresetStore.save(applicationContext, presets)
+                    refreshPresetList()
+                    toast("已删除")
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            true
+        }
+        binding.btnSavePreset.setOnClickListener { saveCurrentAsPreset() }
+        refreshPresetList()
 
         // 模式编辑 → 摩斯码实时播放页。
         binding.btnOpenPlayback.setOnClickListener { showPlayback(true) }
@@ -301,13 +357,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 手动验证通道：发当前设置里选中的通道的功率命令。
-     * percent=100 时按换算公式发 raw；percent=0 时发字面功率 0（SDB0/SCB0/SMB0），
+     * 手动功率：按拉条百分比发当前设置里选中的通道的功率命令。
+     * percent=0.0 时发字面功率 0（SDB0/SCB0/SMB0），
      * 用来验证字面 0 是否合法——按公式算 0% 会得到 raw=weak（弱亮），那不是灭。
      */
-    private fun manualPower(percent: Int) {
+    private fun manualPower(percent: Double) {
+        sendPowerPercent(percent)
+    }
+
+    /** 按百分比发功率命令（拉条与手动共用）。percent 为 0.0–100.0，步进 0.1%。 */
+    private fun sendPowerPercent(percent: Double) {
         val channel = settings.channel
-        val raw = if (percent == 0) {
+        val raw = if (percent == 0.0) {
             0
         } else {
             val info = ble.deviceInfo.value
@@ -319,7 +380,68 @@ class MainActivity : AppCompatActivity() {
             }
             Protocol.powerRaw(percent, weak, max, locked)
         }
+        lastPowerSendMs = System.currentTimeMillis()
+        lastPowerProgress = (percent * 10).toInt()
         ble.write(Protocol.powerCommand(channel, raw))
+    }
+
+    /** 刷新“已保存的模式”列表。 */
+    private fun refreshPresetList() {
+        presetAdapter.clear()
+        presetAdapter.addAll(presets.map { it.summary() })
+    }
+
+    /** “保存当前模式”：弹框让用户起模式名（预填自动名，可改），保存当前码 + 当前参数。 */
+    private fun saveCurrentAsPreset() {
+        val bits = binding.etBits.text.toString().trim()
+        if (!Protocol.isValidBits(bits)) {
+            toast("输入只允许 0/1，其他字符请删掉")
+            return
+        }
+        val draft = MorsePreset(
+            name = "",
+            bits = bits,
+            intervalMs = settings.intervalMs,
+            startPercent = settings.startPercent,
+            endPercent = settings.endPercent,
+            channel = settings.channel,
+            mode = settings.mode,
+            isRugby = settings.isRugby,
+        )
+        val input = EditText(this).apply {
+            setText(draft.autoName())
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("保存模式")
+            .setMessage("模式名（可改）：")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { draft.autoName() }
+                presets.add(draft.copy(name = name))
+                MorsePresetStore.save(applicationContext, presets)
+                refreshPresetList()
+                toast("已保存：$name")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 点列表条目：把这条的参数设为当前参数，码填进输入框，直接下发。 */
+    private fun applyPreset(preset: MorsePreset) {
+        if (sender.isSending) return toast("正在发送中")
+        settings = MorseSettings(
+            intervalMs = preset.intervalMs,
+            startPercent = preset.startPercent,
+            endPercent = preset.endPercent,
+            channel = preset.channel,
+            mode = preset.mode,
+            isRugby = preset.isRugby,
+        )
+        settings.save(applicationContext)
+        binding.etBits.setText(preset.bits)
+        refreshSettingsSummary()
+        startSending()
     }
 
     /** “下发到设备”：按已保存的设置参数，把输入的莫斯码实时逐位下发。 */
@@ -351,8 +473,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnDownload.isEnabled = connected && !sending
         binding.btnSettings.isEnabled = !sending
         binding.btnStop.isEnabled = sending
-        binding.btnTestOn.isEnabled = connected
-        binding.btnTestOff.isEnabled = connected
+        binding.sbPower.isEnabled = connected
         binding.btnTurnOff.isEnabled = connected
         binding.btnSibLaserOn.isEnabled = connected
         binding.btnSibLaserOff.isEnabled = connected
