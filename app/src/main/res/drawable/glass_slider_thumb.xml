@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GlassSlider 滑块：白玻璃圆点 + 竹青描边。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size
+        android:width="@dimen/glass_slider_thumb"
+        android:height="@dimen/glass_slider_thumb" />
+    <solid android:color="#E6FFFFFF" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/bamboo" />
+</shape>
