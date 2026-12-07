@@ -91,6 +91,12 @@
                 android:layout_height="wrap_content"
                 android:text="认证解锁（发 SLE)）" />
 
+            <Button
+                android:id="@+id/btnSkipAuth"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="没有密码，直接使用" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -154,6 +160,13 @@
                 android:padding="8dp"
                 android:scrollbars="vertical"
                 android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnExportLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="导出日志（分享文件）" />
         </LinearLayout>
 
         <!-- 摩斯码实时播放页（同一 Activity 内的独立页面，初始隐藏） -->
