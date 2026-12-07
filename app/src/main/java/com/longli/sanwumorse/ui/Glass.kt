@@ -50,7 +50,7 @@ object Glass {
      * 遮罩盖在壁纸和内容之间，不盖文字。
      */
     fun scrimColor(isDark: Boolean): Int =
-        if (isDark) Color.argb(0x1A, 0xFF, 0xFF, 0xFF) else Color.argb(0x38, 0x00, 0x00, 0x00)
+        if (isDark) Color.argb(0x24, 0xFF, 0xFF, 0xFF) else Color.argb(0x40, 0x00, 0x00, 0x00)
 
     /** 给 AlertDialog 换上毛玻璃弹窗背景（圆角 24dp、浅色高透，保证文字可读）。 */
     fun styleDialog(dialog: AlertDialog) {
