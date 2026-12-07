@@ -1,3 +1,68 @@
-# sanwu-morse-b
+# Sanwu Morse B — SANWUTorch 莫斯码实时发送测试工具
 
-SANWUTorch Morse-code real-time sender test app (Plan B).
+独立的最小 Android 测试应用，按方案 B（实时逐位发送）实现。
+**不要改原 APK**：原 APK 没源码，Blutter 只给反汇编；本工具是按反汇编恢复出的协议重写的独立应用。
+
+- 包名：`com.longli.sanwumorse`（独立包，与原包 `com.kscy.sanwutorch` 不冲突）
+- 语言：Kotlin，AndroidX，minSdk 26 / targetSdk 34
+- 协议依据：`../REVERSE_REPORT.md` 的“Blutter 反汇编补充（2026-12-08）”一节和 `../MORSE_PLAN.md` §2。
+  **不要用已作废的 `BLUTTER_FINDINGS.md` 的通道映射**（它把 SMB 当主通道、把 SIB→CIB 当通用选通道，都是错的）。
+
+## 功能
+
+1. BLE 扫描（过滤服务 FFF0）、连接、订阅通知、读 LF 密码上报、认证、断开自动关断。
+2. 界面流程（用户 2026-12-08 01:35 定，同一 Activity 内两个页面，不建新 Activity——BLE 管理器是 MainActivity 私有的实例，建新 Activity 要把 BLE 改成单例才能跨页不断连接，改动大；切页面改动最小且能跑通，AndroidManifest 不用新增注册）：
+   - 主页：连接 / 认证 / 手动验证，下方“模式编辑”区点“摩斯码实时播放”进播放页。
+   - 播放页：输入框输莫斯数字码（只接受 0/1，其他字符拒绝并提示）；“设置参数”按钮点开设置页；“设置参数”旁边是“下发到设备”按钮，点后按已保存的参数把莫斯码下发到设备播放；另有“停止并关断”和发送进度显示。
+   - 设置参数页（弹窗）：间隔时间（ms，缺省 200）、开始功率百分比值（缺省 100）、结束功率百分比值（缺省 100）、选择光源（激光 SDB / LED 普通 SCB / LED 多灯 SMB，缺省 LED 普通）、发送方式（功率命令 / SIB 开关命令）、rugby 机型勾选；点“保存”后用 SharedPreferences 持久化，下次打开沿用。
+3. 发送逻辑：按位定时发，每位一步，连续相同的位不合并；用协程 `delay` 定时，不忙等；停止按钮立即停并关断；App 切后台（`onPause`）时停止发送并关断，不后台常驻；返回键在播放页时先回主页。
+
+## 开始 / 结束功率在实时播放里的含义
+
+与模式段的 S/E 同款，但这里是实时逐位：亮位（1）在位开始时发开始功率对应的 raw，位结束时（下一位开始前）若结束功率与开始功率不同，再发一次结束功率对应的 raw；开始 = 结束（缺省）时每位只发一次。暗位（0）发字面功率 0，不用开始/结束功率。SIB 开关方式下开始/结束功率不适用（1→开命令，0→SIB1）。
+
+## 协议（已验证的事实）
+
+- BLE 服务 FFF0（全称未确认，推断 `0000fff0-0000-1000-8000-00805f9b34fb`），写特征 `0000fff1-0000-1000-8000-00805f9b34fb`，ASCII 文本 + `\r\n`，UTF-8，无响应写，发送队列 30ms 逐条。
+- 认证：设备上报 `LF<6位密码>`（通知），App 本地比对用户输入的 6 位密码，相等发字面命令 `"SLE)"` 解锁。密码不发给设备，不在日志和界面里明文显示。改密码 `SLF<新>`、保护 `SLD0`/`SLD1` 与本工具无关，不实现。
+- 实时功率：激光 `"SDB"+raw`，普通 LED `"SCB"+raw`，多灯 LED `"SMB"+raw`；`raw = weak + percent*(1000-weak)/100`，weak 是设备上报的弱功率值（激光 DH、LED CH/MH），未知时按 weak=0 算（100%→1000）；`setPowerValueRaw` 只写本地字段，不发命令，不要用。
+- 开关：`SIB1`=全关，`SIB2`=激光开，`SIB3`=LED 开（普通），`SIB6`=LED 开（rugby）。SIB→等回包→CIB 的 select 流程只用于 rugby 界面，普通界面直接发 SIB，不要走 select。
+- 0 位优先发功率 0（`SDB0`/`SCB0`/`SMB0`），若实测不灭，UI 里切到“用 SIB 开关发”：1→SIB2/SIB3、0→SIB1。
+
+## 未验证项（实机联调时逐项确认）
+
+| 未验证项 | 怎么验证 |
+|---|---|
+| `SDB0` / `SCB0` / `SMB0`（字面功率 0）是否合法 | 先点“亮 100%”再点“灭（功率 0）”，看灯灭不灭；不灭就切 SIB 开关方式。注意：按原 App 换算公式算 0% 会得到 raw=weak（弱亮），不是灭，所以本工具的 0 位和“灭”按钮发的是字面 0，特意绕开了公式 |
+| weak 值（DH / CH / MH） | 连上后看界面“弱功率”一栏的设备上报值；100% 亮度是否等于 raw=1000 |
+| C / M 通道各指哪个物理通道 | SCB 不动时试 SMB，看哪路灯亮 |
+| FFF1 的 properties（write / notify / read） | 实机属性为准；本工具只用 write + 通知订阅 |
+| 服务 UUID 全称 | 若扫描过滤不到设备，核对广播里的服务 UUID 再改 `Protocol.SERVICE_UUID` |
+| DI / CI / MI 最大值与 DL / CL / ML 锁定语义（0/1） | 看界面“最大值”一栏的上报值，超最大值时是否被钳制 |
+
+## 实机联调步骤
+
+1. 打开 App，点“扫描”，列表里选设备，点“连接”，等界面显示“LF 上报：已收到”。
+2. 输入 6 位密码，点“认证解锁”。密码错误会提示；通过后状态变为“已认证”。
+3. 先手动验证通道：设置参数里光源选“LED 普通 SCB”，点“亮 100%”→灯应亮；点“灭（功率 0）”→灯应灭；激光对应光源选“激光 SDB”同样验证。哪路不动就换另一光源试。
+4. 点“模式编辑”→“摩斯码实时播放”，输入短码 `101`，点“设置参数”确认间隔 200ms、开始/结束功率 100%、光源正确，点“保存”，再点“下发到设备”，肉眼确认亮灭节奏与位宽。
+5. 验证开始 ≠ 结束：设置开始 100%、结束 30% 再下发，看亮位末尾是否变暗（结束功率只在位结束、下一位开始前短暂发出）。
+6. 若功率 0 不灭：设置参数里发送方式切到“SIB 开关命令”再发一遍。
+7. 验证停止与断开：发送中点“停止并关断”，灯应灭；断开连接时应先关断再断开；切后台时发送应停止并关断；重启 App 后设置参数应沿用上次保存的值。
+
+## 构建
+
+- 本地：需要 Android SDK + JDK 17，`./gradlew :app:assembleDebug`。
+- GitHub Actions：`.github/workflows/debug.yml`，`workflow_dispatch` 手动触发，产物为 debug APK artifact（不自动发布 Release）。
+- **不要创建 GitHub 仓库、不要 push、不要触发构建**——等用户下一步确认。
+
+## 文件清单
+
+- `app/src/main/java/com/longli/sanwumorse/MainActivity.kt` — 单 Activity 界面与流程（主页 + 摩斯码实时播放页，互斥显示）
+- `app/src/main/java/com/longli/sanwumorse/ble/Protocol.kt` — 协议常量与命令构造
+- `app/src/main/java/com/longli/sanwumorse/ble/TorchBleManager.kt` — 扫描/连接/通知/认证/发送队列
+- `app/src/main/java/com/longli/sanwumorse/morse/MorseSender.kt` — 逐位定时发送（开始/结束功率版）
+- `app/src/main/java/com/longli/sanwumorse/morse/MorseSettings.kt` — 设置参数（SharedPreferences 持久化）
+- `app/src/main/res/layout/activity_main.xml` — 界面布局（layoutMain 主页 + layoutPlayback 播放页）
+- `app/src/main/res/layout/dialog_morse_settings.xml` — “设置参数”弹窗布局
+- `.github/workflows/debug.yml` — debug 构建工作流
