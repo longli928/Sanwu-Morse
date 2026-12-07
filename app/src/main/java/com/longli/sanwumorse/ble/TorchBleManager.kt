@@ -91,11 +91,18 @@ class TorchBleManager(context: Context) {
     private var sendJob: Job? = null
     private val sendQueue: ArrayDeque<String> = ArrayDeque()
     private val rxBuffer = StringBuilder()
+    /** 连上后等 LF 的超时提示任务；收到 LF / 跳过认证 / 断开时取消。 */
+    private var lfWaitJob: Job? = null
 
     var onDisconnected: (() -> Unit)? = null
 
+    init {
+        LogFile.init(appContext)
+    }
+
     fun appendLog(line: String) {
         _log.value = (_log.value + line + "\n").takeLast(8000)
+        LogFile.append(line)
     }
 
     // ---- 扫描（原 App 策略：按广播名字关键词过滤 + 扫到自动连） ----
@@ -300,7 +307,8 @@ class TorchBleManager(context: Context) {
             val cccd = characteristic.getDescriptor(Protocol.CCCD_UUID)
             if (cccd != null) {
                 cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                g.writeDescriptor(cccd)
+                val requested = g.writeDescriptor(cccd)
+                appendLog("CCCD 00002902 写入请求：$requested（false 表示请求没发出去）")
             } else {
                 appendLog("警告：未找到 CCCD 00002902，通知可能收不到 LF 上报")
             }
@@ -309,6 +317,17 @@ class TorchBleManager(context: Context) {
             _state.value = ConnectionState.CONNECTED
             appendLog("已连接并订阅通知，等待设备上报 LF<密码>…")
             startSendLoop()
+            // 用户可能根本没设密码：手电不发 LF，一直干等就卡死。
+            // 10 秒没收到 LF 就提示一次，让用户点“没有密码，直接使用”跳过。
+            lfWaitJob?.cancel()
+            lfWaitJob = scope.launch {
+                delay(10_000)
+                if (_state.value == ConnectionState.CONNECTED &&
+                    !_deviceInfo.value.devicePasswordReceived
+                ) {
+                    appendLog("10 秒仍未收到 LF 上报：可能未设密码，点“没有密码，直接使用”继续")
+                }
+            }
         }
 
         override fun onCharacteristicChanged(
@@ -325,6 +344,16 @@ class TorchBleManager(context: Context) {
             value: ByteArray,
         ) {
             onNotification(value)
+        }
+
+        override fun onDescriptorWrite(
+            g: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+        ) {
+            // status=0（GATT_SUCCESS）才算订阅真正打开；非 0 则通知收不到，
+            // LF、功率上报都不会来。诊断 LF 收不到时先看这一行。
+            appendLog("CCCD 写入完成：status=$status（0=成功，非 0=订阅没打开）")
         }
     }
 
@@ -378,8 +407,13 @@ class TorchBleManager(context: Context) {
                 _deviceInfo.value.copy(ledLocked = line == "CL0")
             line.startsWith("ML") -> _deviceInfo.value =
                 _deviceInfo.value.copy(ledMultiLocked = line == "ML0")
-            line.startsWith("LD") -> _deviceInfo.value =
-                _deviceInfo.value.copy(protectionEnabled = line == "LD0")
+            line.startsWith("LD") -> {
+                _deviceInfo.value =
+                    _deviceInfo.value.copy(protectionEnabled = line == "LD0")
+                // LD 上报保护开关状态（0/1 语义未验证，只原样记录并显示）。
+                // 若手电保护是关的，设备可能根本不发 LF，认证也就不需要等 LF。
+                appendLog("保护开关上报：$line")
+            }
             else -> appendLog("通知：$line")
         }
     }
@@ -397,6 +431,7 @@ class TorchBleManager(context: Context) {
         if (!Protocol.isValidPassword(input)) return "密码必须是 6 位纯数字"
         val expected = devicePassword ?: return "尚未收到设备上报的 LF<密码>，请稍等再试"
         if (input != expected) return "密码错误"
+        lfWaitJob?.cancel()
         write(Protocol.UNLOCK_COMMAND)
         _state.value = ConnectionState.AUTHENTICATED
         appendLog("密码比对通过，已发 SLE) 解锁")
@@ -405,6 +440,20 @@ class TorchBleManager(context: Context) {
 
     val isAuthenticated: Boolean
         get() = _state.value == ConnectionState.AUTHENTICATED
+
+    /**
+     * 未设密码时跳过认证：手电不发 LF，等多久都没用。
+     * 仅在“已连接、未认证”时有效；成功后状态置已认证，下发按钮可用。
+     * 这不绕开设备的锁：若手电实际开了密码保护，没发 SLE) 解锁的话
+     * 设备会忽略命令，那时再回头输密码认证。
+     */
+    fun skipAuthNoPassword(): Boolean {
+        if (_state.value != ConnectionState.CONNECTED) return false
+        lfWaitJob?.cancel()
+        _state.value = ConnectionState.AUTHENTICATED
+        appendLog("未收到 LF，按未设密码处理：已跳过认证，可直接发送")
+        return true
+    }
 
     // ---- 发送（30ms 逐条队列，无响应写） ----
 
@@ -467,6 +516,8 @@ class TorchBleManager(context: Context) {
     private fun cleanupAfterDisconnect() {
         sendJob?.cancel()
         sendJob = null
+        lfWaitJob?.cancel()
+        lfWaitJob = null
         synchronized(sendQueue) { sendQueue.clear() }
         writeCharacteristic = null
         gatt = null
