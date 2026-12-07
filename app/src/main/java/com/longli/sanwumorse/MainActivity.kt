@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -15,6 +16,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.longli.sanwumorse.ble.LogFile
 import com.longli.sanwumorse.ble.Protocol
@@ -68,8 +73,8 @@ class MainActivity : AppCompatActivity() {
     /** 已保存的莫斯码模式（SharedPreferences 持久化）。 */
     private var presets = mutableListOf<MorsePreset>()
     private lateinit var presetAdapter: GlassArrayAdapter
-    /** 当前壁纸明暗（默认深色，与兜底渐变背景一致，壁纸算好后由回调更新）。 */
-    private var wallpaperDark = true
+    /** 当前壁纸明暗（默认浅色，与天蓝默认背景一致，壁纸算好后由回调更新）。 */
+    private var wallpaperDark = false
     /** 拉条节流：上次下发功率的时间与进度（拖动太快时 50ms 最多发一次，停下时补发最终值）。 */
     private var lastPowerSendMs = 0L
     private var lastPowerProgress = -1
@@ -91,12 +96,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 沉浸式状态栏 / 导航栏：内容延伸到栏下（壁纸全屏铺底），栏本身透明；
+        // ScrollView 按系统栏高度留白（下面 OnApplyWindowInsetsListener），内容不被栏盖住。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+
+        // 日志文件先初始化，壁纸加载的诊断日志才能写进去。
+        LogFile.init(applicationContext)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // 毛玻璃背景：手机壁纸预模糊版，全 App 共用一份；先按深色兜底配文字，
+        ViewCompat.setOnApplyWindowInsetsListener(binding.svContent) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            v.setPadding(pad, pad + bars.top, pad, pad + bars.bottom)
+            insets
+        }
+
+        // 毛玻璃背景：手机壁纸预模糊版，全 App 共用一份；先按浅色兜底配文字，
         // 壁纸算好（或换壁纸）后回调 applyWallpaperTheme 更新文字和遮罩。
-        applyWallpaperTheme(true)
+        applyWallpaperTheme(false)
         WallpaperBackground.init(applicationContext)
         WallpaperBackground.observe(
             lifecycleScope,
@@ -514,9 +536,13 @@ class MainActivity : AppCompatActivity() {
      * 按壁纸明暗调整文字颜色：深壁纸用暖白字，浅壁纸用墨字。
      * 主按钮（竹青底）一直白字；次按钮文字跟壁纸走；列表项通过适配器刷新。
      * 遮罩和壁纸位图由 WallpaperBackground.observe 直接写到 viewScrim / ivWallpaper。
+     * 状态栏 / 导航栏图标颜色也跟壁纸走（浅壁纸用深色图标，深壁纸用浅色图标）。
      */
     private fun applyWallpaperTheme(isDark: Boolean) {
         wallpaperDark = isDark
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
         val primary = Glass.textPrimary(isDark)
         val secondary = Glass.textSecondary(isDark)
         binding.tvStatus.setTextColor(primary)
