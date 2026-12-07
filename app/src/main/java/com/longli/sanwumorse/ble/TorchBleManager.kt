@@ -318,14 +318,14 @@ class TorchBleManager(context: Context) {
             appendLog("已连接并订阅通知，等待设备上报 LF<密码>…")
             startSendLoop()
             // 用户可能根本没设密码：手电不发 LF，一直干等就卡死。
-            // 10 秒没收到 LF 就提示一次，让用户点“没有密码，直接使用”跳过。
+            // 10 秒没收到 LF 就提示一次。
             lfWaitJob?.cancel()
             lfWaitJob = scope.launch {
                 delay(10_000)
                 if (_state.value == ConnectionState.CONNECTED &&
                     !_deviceInfo.value.devicePasswordReceived
                 ) {
-                    appendLog("10 秒仍未收到 LF 上报：可能未设密码，点“没有密码，直接使用”继续")
+                    appendLog("10 秒仍未收到 LF 上报：可能未设密码，先在原 App 过认证再用本 App")
                 }
             }
         }
