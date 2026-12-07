@@ -126,6 +126,7 @@ class TorchBleManager(context: Context) {
             appendLog("请先打开定位服务（安卓 BLE 扫描需要）")
             return
         }
+        appendLog("蓝牙：开，定位服务：开")
         val scanner = adapter.bluetoothLeScanner ?: run {
             appendLog("蓝牙不可用")
             return
@@ -148,6 +149,7 @@ class TorchBleManager(context: Context) {
                 stopScan()
                 if (found == 0) {
                     appendLog("10 秒内未发现设备")
+                    appendLog("若附近连耳机/手环等蓝牙设备都没有，可能是定位权限未给或定位服务未开")
                 } else {
                     appendLog("扫描超时，已停止，共发现 $found 个设备")
                 }
