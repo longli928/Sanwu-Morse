@@ -43,12 +43,20 @@
 ## 实机联调步骤
 
 1. 打开 App，点“扫描手电”：按原 App 的策略扫——只留名字含 `SANWU_Torch` / `SANWU Torch` / `KT6368A` 的设备，扫 6 秒，按信号强度从强到弱排；扫到第一个手电就自动连接，不用手动挑（列表里仍可点选手电手动连，自动连失败后的备用入口）。6 秒内没发现手电时看日志：蓝牙没开会写“请先打开蓝牙”，定位服务没开会写“请先打开定位服务（安卓 BLE 扫描需要）”，扫描失败会写中文错误原因（1=扫描已在进行中、2=应用注册失败（重启 App/手机再试）、3=内部错误、4=功能不支持、5=已达扫描上限）。扫描前日志会写“蓝牙：开，定位服务：开”。**权限要求：蓝牙权限 + 定位权限 + 定位服务必须全开**——原 App 也是这样：它扫描前申请 4 次权限并检查定位服务是否开启（`Geolocator.isLocationServiceEnabled`）。如果日志写“附近有 N 个其他蓝牙设备，但没有名字带 SANWU_Torch / KT6368A 的手电”，说明手电没在广播：先确认原 App 能扫到它、且它没连着别的 App。列表里有手电但连接后发现服务失败，说明服务 UUID 推断有误，需用 nRF Connect 核对实际服务 UUID。选设备点“连接”，等界面显示“LF 上报：已收到”。
-2. 输入 6 位密码，点“认证解锁”。密码错误会提示；通过后状态变为“已认证”。
+2. 认证：有密码就输入 6 位密码，点“认证解锁”。密码错误会提示；通过后状态变为“已认证”。**没设密码的情况**：手电不发 LF，10 秒后日志会提示，点“没有密码，直接使用”跳过认证即可（若手电实际有密码保护，没解锁时设备会忽略命令，再回头输密码认证）。
 3. 先手动验证通道：设置参数里光源选“LED 普通 SCB”，点“亮 100%”→灯应亮；点“灭（功率 0）”→灯应灭；激光对应光源选“激光 SDB”同样验证。哪路不动就换另一光源试。
 4. 点“模式编辑”→“摩斯码实时播放”，输入短码 `101`，点“设置参数”确认间隔 200ms、开始/结束功率 100%、光源正确，点“保存”，再点“下发到设备”，肉眼确认亮灭节奏与位宽。
 5. 验证开始 ≠ 结束：设置开始 100%、结束 30% 再下发，看亮位末尾是否变暗（结束功率只在位结束、下一位开始前短暂发出）。
 6. 若功率 0 不灭：设置参数里发送方式切到“SIB 开关命令”再发一遍。
 7. 验证停止与断开：发送中点“停止并关断”，灯应灭；断开连接时应先关断再断开；切后台时发送应停止并关断；重启 App 后设置参数应沿用上次保存的值。
+
+## 日志存文件（2026-12-08 加）
+
+- 屏幕日志只留最近 8000 字、关 App 就没；每条日志同时写文件，带时间戳，全量。
+- 每次启动一个新文件：`Android/data/com.longli.sanwumorse/files/logs/sanwu-morse-yyyyMMdd-HHmmss.log`（App 专属目录，文件管理器可看），只留最近 5 个。
+- 主页日志区下面有“导出日志（分享文件）”按钮，点一下就能把当前日志文件分享出去（微信/QQ/邮件都行）。
+- 诊断 LF 收不到时看这三行：`CCCD 写入请求`（false=请求没发出去）、`CCCD 写入完成：status=`（0=订阅真正打开，非 0=通知没打开）、`保护开关上报：LD0/LD1`。
+- **LF 密码是什么**：就是手电自己的 6 位数字密码（在原 App 里设的那个），没有通用默认值；设备自己用 `LF<6位数字>` 上报，App 只本地比对、不明文显示。原 App 里从不向设备发密码。
 
 ## 构建
 
@@ -61,6 +69,8 @@
 - `app/src/main/java/com/longli/sanwumorse/MainActivity.kt` — 单 Activity 界面与流程（主页 + 摩斯码实时播放页，互斥显示）
 - `app/src/main/java/com/longli/sanwumorse/ble/Protocol.kt` — 协议常量与命令构造
 - `app/src/main/java/com/longli/sanwumorse/ble/TorchBleManager.kt` — 扫描/连接/通知/认证/发送队列
+- `app/src/main/java/com/longli/sanwumorse/ble/LogFile.kt` — 日志写文件 + 导出分享（FileProvider）
+- `app/src/main/res/xml/file_paths.xml` — FileProvider 分享路径（logs/）
 - `app/src/main/java/com/longli/sanwumorse/morse/MorseSender.kt` — 逐位定时发送（开始/结束功率版）
 - `app/src/main/java/com/longli/sanwumorse/morse/MorseSettings.kt` — 设置参数（SharedPreferences 持久化）
 - `app/src/main/res/layout/activity_main.xml` — 界面布局（layoutMain 主页 + layoutPlayback 播放页）
