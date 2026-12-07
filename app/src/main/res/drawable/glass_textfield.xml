@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GlassTextField：毛玻璃输入框，圆角 16dp。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="@dimen/glass_radius_field" />
+    <solid android:color="#1FFFFFFF" />
+    <stroke
+        android:width="@dimen/glass_stroke"
+        android:color="@color/glass_stroke_strong" />
+</shape>
