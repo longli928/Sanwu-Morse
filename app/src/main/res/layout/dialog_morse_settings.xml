@@ -100,7 +100,7 @@
                 android:id="@+id/rbSettingsSwitch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="SIB 开关命令（开始/结束功率不适用）" />
+                android:text="开关命令（开始/结束功率不适用）" />
         </RadioGroup>
 
         <CheckBox
