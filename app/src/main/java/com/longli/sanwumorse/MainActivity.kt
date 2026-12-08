@@ -331,6 +331,7 @@ class MainActivity : AppCompatActivity() {
             else -> dialogBinding.rbSettingsPower.isChecked = true
         }
         dialogBinding.cbSettingsRugby.isChecked = settings.isRugby
+        dialogBinding.cbSettingsFadeInOut.isChecked = settings.fadeInOut
 
         AlertDialog.Builder(this)
             .setTitle("设置参数")
@@ -359,6 +360,7 @@ class MainActivity : AppCompatActivity() {
                     endPercent = end,
                     channel = channel,
                     mode = mode,
+                    fadeInOut = dialogBinding.cbSettingsFadeInOut.isChecked,
                     isRugby = dialogBinding.cbSettingsRugby.isChecked,
                 )
                 val error = newSettings.validate()
@@ -444,6 +446,7 @@ class MainActivity : AppCompatActivity() {
             endPercent = settings.endPercent,
             channel = settings.channel,
             mode = settings.mode,
+            fadeInOut = settings.fadeInOut,
             isRugby = settings.isRugby,
         )
         val input = EditText(this).apply {
@@ -479,6 +482,7 @@ class MainActivity : AppCompatActivity() {
             endPercent = preset.endPercent,
             channel = preset.channel,
             mode = preset.mode,
+            fadeInOut = preset.fadeInOut,
             isRugby = preset.isRugby,
         )
         settings.save(applicationContext)
@@ -503,6 +507,7 @@ class MainActivity : AppCompatActivity() {
             channel = settings.channel,
             mode = settings.mode,
             isRugby = settings.isRugby,
+            fadeInOut = settings.fadeInOut,
         )
         binding.tvProgress.text = "发送中：共 ${bits.length} 位"
         updateSendButtons()
