@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * 已保存的莫斯码模式：一条莫斯码 + 下发时用的全部参数（间隔、开始/结束功率、
- * 光源、发送方式、rugby），加一个用户自定义的模式名。
+ * 淡入淡出、光源、发送方式、rugby），加一个用户自定义的模式名。
  *
  * 存 SharedPreferences（"morse_presets"）里一个 JSON 数组字符串，
  * 不用额外依赖（org.json 是 Android 自带的）。
@@ -20,6 +20,7 @@ data class MorsePreset(
     val endPercent: Int,
     val channel: Protocol.Channel,
     val mode: MorseSender.SendMode,
+    val fadeInOut: Boolean = false,
     val isRugby: Boolean,
 ) {
     fun channelLabel(): String = when (channel) {
@@ -35,6 +36,7 @@ data class MorsePreset(
     fun summary(): String =
         "$name\n$bits · ${channelLabel()} · ${intervalMs}ms · ${startPercent}%→${endPercent}% · " +
             "${if (mode == MorseSender.SendMode.SWITCH) "开关命令" else "功率命令"}" +
+            if (fadeInOut) " · 淡入淡出" else "" +
             if (isRugby) " · rugby" else ""
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -45,6 +47,7 @@ data class MorsePreset(
         put("endPercent", endPercent)
         put("channel", channel.name)
         put("mode", mode.name)
+        put("fadeInOut", fadeInOut)
         put("isRugby", isRugby)
     }
 
@@ -61,6 +64,7 @@ data class MorsePreset(
             mode = runCatching {
                 MorseSender.SendMode.valueOf(o.optString("mode", "POWER"))
             }.getOrDefault(MorseSender.SendMode.POWER),
+            fadeInOut = o.optBoolean("fadeInOut", false),
             isRugby = o.optBoolean("isRugby", false),
         )
     }
