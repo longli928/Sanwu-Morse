@@ -534,7 +534,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * 按壁纸明暗调整文字颜色：深壁纸用暖白字，浅壁纸用墨字。
-     * 主按钮（竹青底）一直白字；次按钮文字跟壁纸走；列表项通过适配器刷新。
+     * 所有按钮都是竹青底、白字（主按钮实竹青，次按钮浅一档竹青玻璃）；列表项通过适配器刷新。
      * 遮罩和壁纸位图由 WallpaperBackground.observe 直接写到 viewScrim / ivWallpaper。
      * 状态栏 / 导航栏图标颜色也跟壁纸走（浅壁纸用深色图标，深壁纸用浅色图标）。
      */
@@ -564,7 +564,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnSibLaserOn, binding.btnSibLaserOff, binding.btnSibLedOn,
             binding.btnSibLedOff, binding.btnSettings, binding.btnStop,
             binding.btnSavePreset, binding.btnExportLog, binding.btnBackToMain,
-        ).forEach { it.setTextColor(primary) }
+        ).forEach { it.setTextColor(Glass.PAPER) }
         if (::deviceAdapter.isInitialized) deviceAdapter.setDarkText(isDark)
         if (::presetAdapter.isInitialized) presetAdapter.setDarkText(isDark)
     }
