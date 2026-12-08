@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
  * - 两种发送方式：
  *   1. 功率命令（缺省）：1 -> 在一位的时间内从开始功率渐变到结束功率，
  *      每 50ms 发一次功率命令线性插值（开始=结束（缺省）时每位只发一次）。
+ *      淡入淡出勾选时，亮位在一拍内从开始/结束里较小的值线性升到较大的值，
+ *      再线性回到较小的值。步数按 50ms 一步向下取整，平均不足 50ms 时减
+ *      到一步（只发一次）；淡入淡出步数取奇数，中间一步正好到最大值。
  *      0 -> 同通道 + 字面 raw(0)，不走换算公式。
  *      SDB0 / SCB0 / SMB0 是否合法未验证；若实测 0 位不灭，改用方式 2。
  *   2. SIB 开关命令：1 -> SIB2（激光）/ SIB3（LED 普通）/ SIB6（LED rugby），
@@ -55,12 +58,16 @@ class MorseSender(
         channel: Protocol.Channel,
         mode: SendMode,
         isRugby: Boolean = false,
-    ) = send(bits, bitWidthMs, brightnessPercent, brightnessPercent, channel, mode, isRugby)
+        fadeInOut: Boolean = false,
+    ) = send(bits, bitWidthMs, brightnessPercent, brightnessPercent, channel, mode, isRugby, fadeInOut)
 
     /**
      * 新入口（“设置参数”保存的参数）：
      * - 亮位（1）：在一位的时间内从开始功率渐变到结束功率，每 50ms 发一次
      *   功率命令线性插值，最后一步正好落在结束功率；开始=结束时只发一次。
+     *   淡入淡出勾选时，亮位在一拍内从开始/结束里较小的值线性升到较大的值，
+     *   再线性回到较小的值（步数取奇数，中间一步正好到最大值）。
+     *   步数按 50ms 一步向下取整，平均不足 50ms 时减到一步（只发一次）。
      * - 暗位（0）：发字面功率 0（SDB0 / SCB0 / SMB0），不走换算公式——按公式
      *   算 0% 会得到 raw=weak（弱亮），那不是灭。字面 0 是否合法未验证，见 README。
      * - SIB 开关方式：开始/结束功率不适用，沿用 1->开命令、0->SIB1。
@@ -73,6 +80,7 @@ class MorseSender(
         channel: Protocol.Channel,
         mode: SendMode,
         isRugby: Boolean = false,
+        fadeInOut: Boolean = false,
     ) {
         require(Protocol.isValidBits(bits)) { "输入只允许 0/1" }
         job?.cancel()
@@ -95,15 +103,40 @@ class MorseSender(
                         SendMode.POWER -> {
                             if (bit == '1') {
                                 if (rawEnd != rawStart) {
-                                    // 渐变：每 50ms 发一次功率命令，从开始功率
-                                    // 线性插值到结束功率，最后一步正好落在结束功率。
-                                    val steps = maxOf(2, (bitWidthMs / 50).toInt())
-                                    val stepDelay = bitWidthMs / steps
-                                    for (i in 0 until steps) {
-                                        val raw = rawStart + (rawEnd - rawStart) * i / (steps - 1)
-                                        ble.write(Protocol.powerCommand(channel, raw))
-                                        if (i == 0) onProgress?.invoke(Progress(index, bits.length, bit))
-                                        delay(stepDelay)
+                                    if (fadeInOut) {
+                                        // 淡入淡出：一位内从较小值线性升到较大值，
+                                        // 再线性回到较小的值。步数按 50ms 一步向下
+                                        // 取整；偶数步减一（保证中间一步正好到最大
+                                        // 值，且平均步距不低于 50ms）；不足一步时
+                                        // 只发一次（停在较小值）。
+                                        val minRaw = minOf(rawStart, rawEnd)
+                                        val maxRaw = maxOf(rawStart, rawEnd)
+                                        var steps = (bitWidthMs / 50).toInt()
+                                        if (steps % 2 == 0) steps -= 1
+                                        if (steps < 1) steps = 1
+                                        val stepDelay = bitWidthMs / steps
+                                        for (i in 0 until steps) {
+                                            val tri = if (steps == 1) 0.0
+                                                else 1.0 - kotlin.math.abs(2.0 * i / (steps - 1) - 1.0)
+                                            val raw = minRaw + ((maxRaw - minRaw) * tri).toInt()
+                                            ble.write(Protocol.powerCommand(channel, raw))
+                                            if (i == 0) onProgress?.invoke(Progress(index, bits.length, bit))
+                                            delay(stepDelay)
+                                        }
+                                    } else {
+                                        // 渐变：每 50ms 发一次功率命令，从开始功率
+                                        // 线性插值到结束功率，最后一步正好落在结束功率。
+                                        // 步数按 50ms 一步向下取整；平均不足 50ms
+                                        // 时减到一步（只发一次开始功率）。
+                                        val steps = maxOf(1, (bitWidthMs / 50).toInt())
+                                        val stepDelay = bitWidthMs / steps
+                                        for (i in 0 until steps) {
+                                            val raw = if (steps == 1) rawStart
+                                                else rawStart + (rawEnd - rawStart) * i / (steps - 1)
+                                            ble.write(Protocol.powerCommand(channel, raw))
+                                            if (i == 0) onProgress?.invoke(Progress(index, bits.length, bit))
+                                            delay(stepDelay)
+                                        }
                                     }
                                 } else {
                                     ble.write(Protocol.powerCommand(channel, rawStart))
