@@ -7,22 +7,24 @@ import com.longli.sanwumorse.ble.Protocol
  * 摩斯码实时播放的设置参数（“设置参数”页保存的内容）。
  *
  * 持久化：SharedPreferences（"morse_playback"），保存后下次打开沿用。
- * 缺省值：间隔 200ms，开始功率 100%，结束功率 100%，光源 LED 普通 SCB，
- * 发送方式功率命令，非 rugby 机型。
+ * 缺省值：间隔 800ms，开始功率 100%，结束功率 100%，光源 LED 普通 SCB，
+ * 发送方式功率命令，淡入淡出关，非 rugby 机型。
  *
  * 开始/结束功率在实时播放里的含义（与模式段的 S/E 同款，但这里是实时逐位）：
- * - 亮位（1）：位开始时发开始功率对应的 raw；位结束时（下一位开始前），
- *   若结束功率与开始功率不同，再发一次结束功率对应的 raw。
- * - 开始 = 结束（缺省）时，每位只发一次。
+ * - 亮位（1）：在一位的时间内从开始功率渐变到结束功率，每 50ms 发一次
+ *   功率命令线性插值；开始 = 结束（缺省）时，每位只发一次。
+ * - 淡入淡出勾选时，亮位在一拍内从开始/结束里较小的值线性升到较大的值，
+ *   再线性回到较小的值（步数取奇数，中间一步正好到最大值）。
  * - 暗位（0）：发字面功率 0，不用开始/结束功率；按换算公式算 0% 会得到
  *   raw=weak（弱亮）不是灭，所以 0 位特意绕开公式（见 MorseSender）。
  */
 data class MorseSettings(
-    val intervalMs: Long = 200L,
+    val intervalMs: Long = 800L,
     val startPercent: Int = 100,
     val endPercent: Int = 100,
     val channel: Protocol.Channel = Protocol.Channel.LED,
     val mode: MorseSender.SendMode = MorseSender.SendMode.POWER,
+    val fadeInOut: Boolean = false,
     val isRugby: Boolean = false,
 ) {
     companion object {
@@ -32,12 +34,13 @@ data class MorseSettings(
         private const val KEY_END = "end_percent"
         private const val KEY_CHANNEL = "channel"
         private const val KEY_MODE = "mode"
+        private const val KEY_FADE = "fade_in_out"
         private const val KEY_RUGBY = "is_rugby"
 
         fun load(context: Context): MorseSettings {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return MorseSettings(
-                intervalMs = prefs.getLong(KEY_INTERVAL, 200L).coerceIn(50L, 5000L),
+                intervalMs = prefs.getLong(KEY_INTERVAL, 800L).coerceIn(50L, 5000L),
                 startPercent = prefs.getInt(KEY_START, 100).coerceIn(0, 100),
                 endPercent = prefs.getInt(KEY_END, 100).coerceIn(0, 100),
                 channel = runCatching {
@@ -46,6 +49,7 @@ data class MorseSettings(
                 mode = runCatching {
                     MorseSender.SendMode.valueOf(prefs.getString(KEY_MODE, "POWER") ?: "POWER")
                 }.getOrDefault(MorseSender.SendMode.POWER),
+                fadeInOut = prefs.getBoolean(KEY_FADE, false),
                 isRugby = prefs.getBoolean(KEY_RUGBY, false),
             )
         }
@@ -66,6 +70,7 @@ data class MorseSettings(
             .putInt(KEY_END, endPercent)
             .putString(KEY_CHANNEL, channel.name)
             .putString(KEY_MODE, mode.name)
+            .putBoolean(KEY_FADE, fadeInOut)
             .putBoolean(KEY_RUGBY, isRugby)
             .apply()
     }
@@ -83,6 +88,7 @@ data class MorseSettings(
         }
         return "间隔 ${intervalMs}ms　开始 $startPercent%　结束 $endPercent%" +
             "\n光源 $channelText　方式 $modeText" +
+            if (fadeInOut) "　淡入淡出" else "" +
             if (isRugby) "　rugby 机型" else ""
     }
 }
