@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:background="@drawable/glass_textfield"
-            android:hint="缺省 200"
+            android:hint="缺省 800"
             android:inputType="number"
             android:padding="12dp"
             android:textColor="@color/ink"
@@ -68,6 +68,15 @@
             android:padding="12dp"
             android:textColor="@color/ink"
             android:textColorHint="@color/ink_soft" />
+
+        <CheckBox
+            android:id="@+id/cbSettingsFadeInOut"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:buttonTint="@color/bamboo"
+            android:text="淡入淡出（亮位内先渐亮再渐暗）"
+            android:textColor="@color/ink" />
 
         <TextView
             android:layout_width="match_parent"
