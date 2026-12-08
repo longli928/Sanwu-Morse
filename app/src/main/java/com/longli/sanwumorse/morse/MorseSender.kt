@@ -14,9 +14,9 @@ import kotlinx.coroutines.launch
  * - 输入只含 0/1（调用方已校验），每位一步，连续相同的位不合并。
  * - 用协程 delay 定时，不忙等；停止立即取消并关断。
  * - 两种发送方式：
- *   1. 功率命令（缺省）：1 -> 位开始发开始功率的 raw，位结束时若结束功率
- *      与开始功率不同再发一次结束功率的 raw；开始=结束（缺省）时每位只发
- *      一次。0 -> 同通道 + 字面 raw(0)，不走换算公式。
+ *   1. 功率命令（缺省）：1 -> 在一位的时间内从开始功率渐变到结束功率，
+ *      每 50ms 发一次功率命令线性插值（开始=结束（缺省）时每位只发一次）。
+ *      0 -> 同通道 + 字面 raw(0)，不走换算公式。
  *      SDB0 / SCB0 / SMB0 是否合法未验证；若实测 0 位不灭，改用方式 2。
  *   2. SIB 开关命令：1 -> SIB2（激光）/ SIB3（LED 普通）/ SIB6（LED rugby），
  *      0 -> SIB1 全关。开始/结束功率对开关方式不适用。
@@ -59,9 +59,8 @@ class MorseSender(
 
     /**
      * 新入口（“设置参数”保存的参数）：
-     * - 亮位（1）：位开始发开始功率的 raw；delay(bitWidthMs) 后，若结束功率与
-     *   开始功率不同，再发一次结束功率的 raw（该值只在下一位开始前短暂存在，
-     *   随后即被下一位的开始功率命令或结束关断覆盖；开始=结束时不重发）。
+     * - 亮位（1）：在一位的时间内从开始功率渐变到结束功率，每 50ms 发一次
+     *   功率命令线性插值，最后一步正好落在结束功率；开始=结束时只发一次。
      * - 暗位（0）：发字面功率 0（SDB0 / SCB0 / SMB0），不走换算公式——按公式
      *   算 0% 会得到 raw=weak（弱亮），那不是灭。字面 0 是否合法未验证，见 README。
      * - SIB 开关方式：开始/结束功率不适用，沿用 1->开命令、0->SIB1。
@@ -95,12 +94,21 @@ class MorseSender(
                     when (mode) {
                         SendMode.POWER -> {
                             if (bit == '1') {
-                                ble.write(Protocol.powerCommand(channel, rawStart))
-                                onProgress?.invoke(Progress(index, bits.length, bit))
-                                delay(bitWidthMs)
-                                // 位结束：结束功率不同时再发一次结束功率的 raw。
                                 if (rawEnd != rawStart) {
-                                    ble.write(Protocol.powerCommand(channel, rawEnd))
+                                    // 渐变：每 50ms 发一次功率命令，从开始功率
+                                    // 线性插值到结束功率，最后一步正好落在结束功率。
+                                    val steps = maxOf(2, (bitWidthMs / 50).toInt())
+                                    val stepDelay = bitWidthMs / steps
+                                    for (i in 0 until steps) {
+                                        val raw = rawStart + (rawEnd - rawStart) * i / (steps - 1)
+                                        ble.write(Protocol.powerCommand(channel, raw))
+                                        if (i == 0) onProgress?.invoke(Progress(index, bits.length, bit))
+                                        delay(stepDelay)
+                                    }
+                                } else {
+                                    ble.write(Protocol.powerCommand(channel, rawStart))
+                                    onProgress?.invoke(Progress(index, bits.length, bit))
+                                    delay(bitWidthMs)
                                 }
                             } else {
                                 // 0 位发字面 0，不走公式。
