@@ -9,10 +9,10 @@
     <color name="bamboo_dark">#47603F</color>
     <color name="gold">#B89B6A</color>
 
-    <!-- 玻璃材质：半透明白填充 + 白色半透明描边（填充比第一版加深，保证在亮壁纸上也看得清） -->
-    <color name="glass_fill">#33FFFFFF</color>
-    <color name="glass_fill_top">#4DFFFFFF</color>
-    <color name="glass_fill_bottom">#26FFFFFF</color>
+    <!-- 玻璃材质：半透明白填充 + 白色半透明描边（填充比第一版加深，保证在亮壁纸上也看得清；2026-12-08 再提亮一档，界面整体偏暗） -->
+    <color name="glass_fill">#4DFFFFFF</color>
+    <color name="glass_fill_top">#66FFFFFF</color>
+    <color name="glass_fill_bottom">#33FFFFFF</color>
     <color name="glass_stroke">#66FFFFFF</color>
     <color name="glass_stroke_strong">#80FFFFFF</color>
 
@@ -31,13 +31,13 @@
     <color name="glass_secondary_disabled">#4D5B7A5E</color>
 
     <!-- 弹窗背景：浅色高透，保证文字可读 -->
-    <color name="glass_dialog_fill">#E6FFFFFF</color>
+    <color name="glass_dialog_fill">#F2FFFFFF</color>
 
-    <!-- 默认壁纸渐变（取不到手机壁纸时的兜底背景）：天蓝毛玻璃 -->
-    <color name="fallback_top">#BFE3F5</color>
-    <color name="fallback_mid">#7FB8DC</color>
-    <color name="fallback_bottom">#4A90C2</color>
+    <!-- 默认壁纸渐变（取不到手机壁纸时的兜底背景）：天蓝毛玻璃（2026-12-08 再提亮一档） -->
+    <color name="fallback_top">#D8EEFB</color>
+    <color name="fallback_mid">#A9D2EC</color>
+    <color name="fallback_bottom">#7FB8DC</color>
 
     <!-- 遮罩默认色（壁纸算好前先用中间值，算好后按明暗替换；默认是浅色天蓝，用浅色遮罩） -->
-    <color name="scrim_default">#33000000</color>
+    <color name="scrim_default">#1A000000</color>
 </resources>
