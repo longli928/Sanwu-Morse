@@ -48,9 +48,10 @@ object Glass {
     /**
      * 壁纸上的遮罩色：亮壁纸压一层黑（保证文字可读），暗壁纸提一层白（抬亮玻璃）。
      * 遮罩盖在壁纸和内容之间，不盖文字。
+     * 2026-12-08 提亮：亮壁纸黑遮罩 0x40 -> 0x22，暗壁纸白遮罩 0x24 -> 0x30。
      */
     fun scrimColor(isDark: Boolean): Int =
-        if (isDark) Color.argb(0x24, 0xFF, 0xFF, 0xFF) else Color.argb(0x40, 0x00, 0x00, 0x00)
+        if (isDark) Color.argb(0x30, 0xFF, 0xFF, 0xFF) else Color.argb(0x22, 0x00, 0x00, 0x00)
 
     /** 给 AlertDialog 换上毛玻璃弹窗背景（圆角 24dp、浅色高透，保证文字可读）。 */
     fun styleDialog(dialog: AlertDialog) {
