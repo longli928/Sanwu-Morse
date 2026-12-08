@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GlassButton：毛玻璃次按钮。按压提亮、禁用变淡，圆角 16dp。 -->
+<!-- GlassButton：次按钮。竹青玻璃（比主按钮浅一档），白字；按压提亮、禁用变淡，圆角 16dp。
+     扫描 / 摩斯码播放用主按钮（glass_button_primary），其余按钮都用这个，保持一致。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
         <shape android:shape="rectangle">
             <corners android:radius="@dimen/glass_radius_button" />
-            <solid android:color="#0DFFFFFF" />
+            <solid android:color="@color/glass_secondary_disabled" />
             <stroke
                 android:width="@dimen/glass_stroke"
                 android:color="#26FFFFFF" />
@@ -15,8 +16,8 @@
             <corners android:radius="@dimen/glass_radius_button" />
             <gradient
                 android:angle="135"
-                android:endColor="#26FFFFFF"
-                android:startColor="#40FFFFFF"
+                android:endColor="@color/glass_secondary_pressed_bottom"
+                android:startColor="@color/glass_secondary_pressed_top"
                 android:type="linear" />
             <stroke
                 android:width="@dimen/glass_stroke"
@@ -28,8 +29,8 @@
             <corners android:radius="@dimen/glass_radius_button" />
             <gradient
                 android:angle="135"
-                android:endColor="@color/glass_fill_bottom"
-                android:startColor="@color/glass_fill_top"
+                android:endColor="@color/glass_secondary_bottom"
+                android:startColor="@color/glass_secondary_top"
                 android:type="linear" />
             <stroke
                 android:width="@dimen/glass_stroke"
