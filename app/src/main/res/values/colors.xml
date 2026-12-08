@@ -23,6 +23,13 @@
     <color name="glass_primary_pressed_bottom">#E65B7A5E</color>
     <color name="glass_primary_disabled">#595B7A5E</color>
 
+    <!-- 次按钮（竹青玻璃，比主按钮浅一档；除扫描 / 摩斯码播放外的按钮都用它，保持一致） -->
+    <color name="glass_secondary_top">#C25B7A5E</color>
+    <color name="glass_secondary_bottom">#A65B7A5E</color>
+    <color name="glass_secondary_pressed_top">#D95B7A5E</color>
+    <color name="glass_secondary_pressed_bottom">#C25B7A5E</color>
+    <color name="glass_secondary_disabled">#4D5B7A5E</color>
+
     <!-- 弹窗背景：浅色高透，保证文字可读 -->
     <color name="glass_dialog_fill">#E6FFFFFF</color>
 
